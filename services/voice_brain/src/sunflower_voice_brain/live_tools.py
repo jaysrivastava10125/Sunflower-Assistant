@@ -9,7 +9,7 @@ import httpx
 
 
 class SunflowerLiveToolkit:
-    """Executes everyday Windows voice commands immediately and gates destructive ones."""
+    """Executes permitted Windows voice commands immediately; file deletion stays approval-gated."""
 
     def __init__(
         self,
@@ -39,7 +39,7 @@ class SunflowerLiveToolkit:
                 "risk_tier": body.get("risk_tier"),
                 "spoken_hint": (
                     f"I queued {tool_name} for your approval on the Sunflower console. "
-                    "Tap Approve when you want me to run it."
+                    "Tap Approve when you want me to delete it."
                 ),
             }
 
@@ -59,11 +59,14 @@ class SunflowerLiveToolkit:
     async def list_windows(self) -> dict[str, Any]:
         return await self._call_agent("windows.list_windows", {})
 
-    async def open_url(self, url: str) -> dict[str, Any]:
-        return await self._call_agent("windows.open_url", {"url": url})
+    async def focus_window(self, title: str) -> dict[str, Any]:
+        return await self._call_agent("windows.focus_window", {"title": title})
 
-    async def search_web(self, query: str) -> dict[str, Any]:
-        return await self._call_agent("windows.search_web", {"query": query})
+    async def open_url(self, url: str, browser: str = "") -> dict[str, Any]:
+        return await self._call_agent("windows.open_url", {"url": url, "browser": browser})
+
+    async def search_web(self, query: str, browser: str = "") -> dict[str, Any]:
+        return await self._call_agent("windows.search_web", {"query": query, "browser": browser})
 
     async def open_app(self, app_name: str) -> dict[str, Any]:
         return await self._call_agent("windows.open_allowed_app", {"app_name": app_name})
@@ -73,6 +76,9 @@ class SunflowerLiveToolkit:
 
     async def type_text(self, text: str) -> dict[str, Any]:
         return await self._call_agent("windows.type_text", {"text": text})
+
+    async def run_shell(self, command: str) -> dict[str, Any]:
+        return await self._call_agent("windows.run_shell", {"command": command})
 
     async def list_study_files(self, root: str = "") -> dict[str, Any]:
         return await self._call_agent("windows.list_study_files", {"root": root})

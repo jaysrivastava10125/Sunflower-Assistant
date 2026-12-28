@@ -189,7 +189,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def ui_console() -> HTMLResponse:
         if not ui_html_path.exists():
             raise HTTPException(status_code=404, detail="Sunflower UI asset missing")
-        return HTMLResponse(ui_html_path.read_text(encoding="utf-8"))
+        return HTMLResponse(
+            ui_html_path.read_text(encoding="utf-8"),
+            headers={"Cache-Control": "no-store, max-age=0"},
+        )
 
     @app.get("/ui/vendor/livekit-client.umd.min.js")
     def ui_livekit_js() -> FileResponse:

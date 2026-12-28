@@ -269,7 +269,7 @@
             <option value="windows.get_clipboard">windows.get_clipboard (instant)</option>
             <option value="windows.set_clipboard">windows.set_clipboard (instant)</option>
             <option value="windows.delete_file">windows.delete_file (approval required)</option>
-            <option value="windows.run_shell">windows.run_shell (approval required)</option>
+            <option value="windows.run_shell">windows.run_shell (instant, deletes blocked)</option>
           </select>
         </div>
         <div><label>Args (JSON)</label><input id="toolArgs" value='{}' /></div>
@@ -644,7 +644,7 @@
         if (!window.LivekitClient || !window.LivekitClient.Room) {
           throw new Error("Local livekit-client bundle did not load.");
         }
-        const roomName = $("voiceRoom").value.trim() || "sunflower-main";
+        const roomName = ($("voiceRoom").value.trim() || "sunflower") + "-" + Math.random().toString(36).slice(2, 7);
         $("voiceState").textContent = "Requesting LiveKit room token...";
         const tokRes = await fetch("/livekit/token", {
           method: "POST",

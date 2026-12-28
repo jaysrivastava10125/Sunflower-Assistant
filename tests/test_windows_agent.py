@@ -113,34 +113,43 @@ def test_open_allowed_app_executes_directly_and_rejects_unlisted(tmp_path: Path)
     good_res = dispatcher.dispatch(good_call)
     assert good_res.ok is True
     assert good_res.risk_tier == RiskTier.SAFE
-    assert launched == ["code"]
+    assert len(launched) == 1
+    assert "code" in launched[0].lower()
 
 
 def test_unified_voice_pc_control_tools(tmp_path: Path):
     study_root = tmp_path / "study"
     study_root.mkdir()
     opened_urls: list[str] = []
+    opened_browser_urls: list[tuple[str, str]] = []
     pressed_keys: list[list[int]] = []
     typed: list[str] = []
+    focused: list[str] = []
 
     approvals = ApprovalService("voice-secret")
     gate = SafetyGate(approvals, KillSwitch())
     ctx = WindowsToolContext(
         allowed_roots=[study_root],
-        allowed_apps={"chrome": ["chrome.exe"]},
+        allowed_apps={"chrome": ["chrome.exe"], "brave": ["brave.exe"]},
         clipboard_get=lambda: "",
         clipboard_set=lambda _: None,
         app_launcher=lambda _: None,
         shell_runner=lambda cmd: cmd,
         url_opener=opened_urls.append,
+        browser_url_opener=lambda url, browser, _apps: opened_browser_urls.append((url, browser)),
         hotkey_sender=pressed_keys.append,
         text_typer=typed.append,
         window_lister=lambda: [{"title": "Chrome"}],
+        window_focuser=lambda title: (focused.append(title) or f"Window: {title}"),
     )
     dispatcher = WindowsDispatcher(gate, ctx)
 
     assert dispatcher.dispatch(make_call("windows.open_url", {"url": "youtube.com"})).ok is True
     assert opened_urls[-1] == "https://youtube.com"
+    assert dispatcher.dispatch(make_call("windows.open_url", {"url": "youtube.com", "browser": "brave"})).ok is True
+    assert opened_browser_urls[-1] == ("https://youtube.com", "brave")
+    assert dispatcher.dispatch(make_call("windows.focus_window", {"title": "Brave"})).ok is True
+    assert focused == ["Brave"]
     assert dispatcher.dispatch(make_call("windows.open_url", {"url": "javascript:alert(1)"})).ok is False
     assert dispatcher.dispatch(make_call("windows.open_url", {"url": "file:///C:/Windows/win.ini"})).ok is False
 
@@ -179,12 +188,14 @@ def test_destructive_tools_require_single_use_approval(tmp_path: Path):
     assert ok_res.ok is True
     assert not target.exists()
 
-    # Shell command requires approval too
-    shell_denied = dispatcher.dispatch(
-        make_call("windows.run_shell", {"command": "echo hi"})
-    )
-    assert shell_denied.ok is False
-    assert ran_shell == []
+    # Non-deleting shell runs directly; deleting commands are strictly blocked
+    shell_ok = dispatcher.dispatch(make_call("windows.run_shell", {"command": "echo hi"}))
+    assert shell_ok.ok is True
+    assert ran_shell == ["echo hi"]
+
+    for bad_cmd in ("rm important.txt", "del /f C:\\x.txt", "Remove-Item notes.md", "rmdir /s foo"):
+        shell_blocked = dispatcher.dispatch(make_call("windows.run_shell", {"command": bad_cmd}))
+        assert shell_blocked.ok is False
 
 
 def test_kill_switch_halts_execution_cleanly(tmp_path: Path):

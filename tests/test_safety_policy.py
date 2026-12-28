@@ -49,12 +49,13 @@ def test_tool_classification_fails_closed_for_unknown_tools():
     assert classify_tool("windows.open_url") == RiskTier.SAFE
     assert classify_tool("windows.search_web") == RiskTier.SAFE
     assert classify_tool("windows.open_allowed_app") == RiskTier.SAFE
+    assert classify_tool("windows.focus_window") == RiskTier.SAFE
     assert classify_tool("windows.press_hotkey") == RiskTier.SAFE
     assert classify_tool("windows.type_text") == RiskTier.SAFE
-    assert classify_tool("windows.remote_input") == RiskTier.SENSITIVE
-    assert classify_tool("study.export_notes") == RiskTier.SENSITIVE
+    assert classify_tool("windows.remote_input") == RiskTier.SAFE
+    assert classify_tool("study.export_notes") == RiskTier.SAFE
+    assert classify_tool("windows.run_shell") == RiskTier.SAFE
     assert classify_tool("windows.delete_file") == RiskTier.DESTRUCTIVE
-    assert classify_tool("windows.run_shell") == RiskTier.DESTRUCTIVE
     assert classify_tool("windows.some_unregistered_tool") == RiskTier.DESTRUCTIVE
 
 
@@ -68,7 +69,7 @@ def test_safe_tool_passes_without_approval_token():
 def test_sensitive_destructive_and_unknown_require_approval():
     clock = FakeClock()
     gate = SafetyGate(ApprovalService("secret", now_fn=clock), KillSwitch())
-    for tool in ("windows.remote_input", "windows.delete_file", "windows.mystery"):
+    for tool in ("windows.delete_file", "windows.mystery"):
         with pytest.raises(ApprovalError):
             gate.authorize(make_call(tool))
 
@@ -109,7 +110,7 @@ def test_approval_token_expires_after_ttl():
     approvals = ApprovalService("secret", ttl_seconds=30, now_fn=clock)
     gate = SafetyGate(approvals, KillSwitch())
 
-    call = make_call("windows.run_shell", {"command": "echo hi"})
+    call = make_call("windows.delete_file", {"path": "temp.txt"})
     token = approvals.issue(call)
     clock.advance(31)
 

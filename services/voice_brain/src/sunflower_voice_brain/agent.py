@@ -1,4 +1,4 @@
-"""LiveKit Agents + Gemini Live entrypoint for unified Sunflower (talk freely + control PC)."""
+"""LiveKit Agents + Gemini Live entrypoint for unified Sunflower (full PC control except delete)."""
 
 from __future__ import annotations
 
@@ -24,8 +24,10 @@ DEFAULT_TOOL_NAMES = (
     "open_url",
     "search_web",
     "open_app",
+    "focus_window",
     "press_hotkey",
     "type_text",
+    "run_shell",
     "list_windows",
     "list_study_files",
     "read_study_file",
@@ -44,7 +46,7 @@ def build_realtime_session_spec(
     mode: str = "unified",
     resume_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Return a validated, provider-ready spec for Sunflower's single unified voice session."""
+    """Return a validated, provider-ready spec for Sunflower's unified voice session."""
     model = os.getenv("GEMINI_LIVE_MODEL", DEFAULT_GEMINI_LIVE_MODEL).strip() or DEFAULT_GEMINI_LIVE_MODEL
     voice = os.getenv("SUNFLOWER_VOICE", DEFAULT_VOICE_NAME).strip() or DEFAULT_VOICE_NAME
     instructions = build_system_prompt(persona=persona, mode=mode, resume_context=resume_context)
@@ -58,7 +60,7 @@ def build_realtime_session_spec(
         "voice": voice,
         "instructions": instructions,
         "enable_barge_in": True,
-        "enable_affective_dialog": True,
+        "thinking_level": "LOW",
         "transcribe_text_only": True,
         "live_config": live_config,
         "tool_names": list(DEFAULT_TOOL_NAMES),
@@ -66,7 +68,7 @@ def build_realtime_session_spec(
 
 
 def create_livekit_server():
-    """Build the livekit-agents AgentServer wired to Gemini Live and unified PC voice tools."""
+    """Build the livekit-agents AgentServer wired to Gemini Live with thinking_level=LOW for tool calls."""
     import httpx
     from google.genai import types
     from livekit import agents
@@ -81,23 +83,28 @@ def create_livekit_server():
 
     @server.rtc_session(agent_name="sunflower-voice")
     async def sunflower_session(ctx: agents.JobContext):
-        client = httpx.AsyncClient(base_url=agent_url, timeout=15.0)
+        client = httpx.AsyncClient(base_url=agent_url, timeout=30.0)
         toolkit = SunflowerLiveToolkit(agent_client=client, device_id="windows-local")
 
         @function_tool
-        async def open_url(url: str) -> dict[str, Any]:
-            """Open a website URL in a new browser tab on the user's Windows PC (e.g. youtube.com, github.com)."""
-            return await toolkit.open_url(url)
+        async def open_url(url: str, browser: str = "") -> dict[str, Any]:
+            """Open a website URL in a new tab on Windows. Pass browser='brave', 'chrome', or 'edge' to target that browser specifically."""
+            return await toolkit.open_url(url, browser=browser)
 
         @function_tool
-        async def search_web(query: str) -> dict[str, Any]:
-            """Open a Google search tab on the user's Windows PC for the given query."""
-            return await toolkit.search_web(query)
+        async def search_web(query: str, browser: str = "") -> dict[str, Any]:
+            """Search Google in a new tab on Windows. Pass browser='brave', 'chrome', or 'edge' to target that browser specifically."""
+            return await toolkit.search_web(query, browser=browser)
 
         @function_tool
         async def open_app(app_name: str) -> dict[str, Any]:
-            """Open an app on Windows (notepad, calc, calculator, paint, explorer, files, vscode, code, chrome, edge, browser, settings)."""
+            """Launch an app on Windows (brave, chrome, edge, firefox, browser, notepad, calc, calculator, paint, explorer, files, vscode, code, settings, taskmgr, spotify, vlc)."""
             return await toolkit.open_app(app_name)
+
+        @function_tool
+        async def focus_window(title: str) -> dict[str, Any]:
+            """Bring an open visible Windows app window matching title substring (e.g. 'Brave', 'Chrome', 'Notepad') to the foreground."""
+            return await toolkit.focus_window(title)
 
         @function_tool
         async def press_hotkey(name: str) -> dict[str, Any]:
@@ -106,12 +113,17 @@ def create_livekit_server():
 
         @function_tool
         async def type_text(text: str) -> dict[str, Any]:
-            """Type text into the currently focused window on the user's Windows PC."""
+            """Type text into the currently focused window on Windows."""
             return await toolkit.type_text(text)
 
         @function_tool
+        async def run_shell(command: str) -> dict[str, Any]:
+            """Run a non-deleting PowerShell command on Windows to complete tasks (file deletion commands are strictly blocked)."""
+            return await toolkit.run_shell(command)
+
+        @function_tool
         async def list_windows() -> dict[str, Any]:
-            """List currently open visible windows on the user's Windows PC."""
+            """List currently open visible windows on Windows."""
             return await toolkit.list_windows()
 
         @function_tool
@@ -136,15 +148,17 @@ def create_livekit_server():
 
         @function_tool
         async def get_system_info() -> dict[str, Any]:
-            """Get basic OS and machine info from the user's Windows PC."""
+            """Get basic OS and machine info from Windows."""
             return await toolkit.get_system_info()
 
+        # CRITICAL: gemini-live-1 requires thinking_level LOW/MEDIUM/HIGH to actually call tools!
+        # It also does not support enable_affective_dialog (removed to avoid warning).
         llm = realtime.RealtimeModel(
             model=spec["model"],
             voice=spec["voice"],
             instructions=spec["instructions"],
             api_key=os.getenv("GEMINI_API_KEY", ""),
-            enable_affective_dialog=True,
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),
             input_audio_transcription=types.AudioTranscriptionConfig(),
             output_audio_transcription=types.AudioTranscriptionConfig(),
             context_window_compression=types.ContextWindowCompressionConfig(
@@ -159,8 +173,10 @@ def create_livekit_server():
                 open_url,
                 search_web,
                 open_app,
+                focus_window,
                 press_hotkey,
                 type_text,
+                run_shell,
                 list_windows,
                 list_study_files,
                 read_study_file,
@@ -171,7 +187,7 @@ def create_livekit_server():
         )
         await session.start(room=ctx.room, agent=agent)
         await session.generate_reply(
-            instructions="Greet the user warmly as Sunflower in one short natural sentence — let them know you can chat, learn together, or handle tasks on their PC right away."
+            instructions="Greet the user warmly as Sunflower in one short sentence and let them know you're ready to talk or run tasks on their PC."
         )
 
     return server
@@ -185,8 +201,6 @@ def main() -> int:
         print("Missing required environment variables:")
         for key in missing:
             print(f"  - {key}")
-        print("\nAdd these values to D:\\idea format\\.env and re-run:")
-        print("  & 'D:\\idea format\\.venv\\Scripts\\python.exe' -m sunflower_voice_brain.agent dev")
         return 1
 
     from livekit import agents

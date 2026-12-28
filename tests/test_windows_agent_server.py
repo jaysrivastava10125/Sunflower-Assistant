@@ -89,7 +89,8 @@ def test_safe_app_executes_directly_and_destructive_queues_for_approval(tmp_path
     )
     assert direct.status_code == 200
     assert direct.json()["status"] == "executed"
-    assert launched == ["code"]
+    assert len(launched) == 1
+    assert "code" in launched[0].lower()
 
     # Destructive delete still queues for explicit approval
     q1 = client.post(

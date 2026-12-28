@@ -3,7 +3,7 @@
 This is the single main roadmap for everything remaining after the core backend foundation (`packages/protocol`, `services/control_api`, `services/windows_agent`, `services/voice_brain` — 35/35 offline tests passing).
 
 > **Download Rule:** Standing permission granted to install needed packages strictly onto **`D:\` drive**.
-> **Unified Mode Update:** All separate modes/personas were removed into **one unified Sunflower voice experience** that talks freely, supports 1–2 hour learning sessions, and immediately executes everyday PC voice commands (`open_url`, `search_web`, `open_app`, `press_hotkey`, `type_text`, `list_windows`, `clipboard`, `read_study_file`). Destructive actions (`delete_file`, `run_shell`) remain approval-gated alongside the emergency Kill Switch.
+> **Unified Mode & Permissions Update:** All separate modes/personas were removed into **one unified Sunflower voice experience** (English/Hindi/multilingual) with full Windows PC control except file deletion — gated by the emergency **Kill Switch** (`windows.delete_file` + delete commands inside `run_shell` stay blocked behind explicit approval). Uses Gemini Live `thinking_level=LOW` so tool calls execute reliably.
 
 ---
 

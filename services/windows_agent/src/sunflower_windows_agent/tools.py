@@ -5,6 +5,8 @@ from __future__ import annotations
 import ctypes
 import os
 import platform
+import re
+import shutil
 import subprocess
 import urllib.parse
 import webbrowser
@@ -46,19 +48,75 @@ ALLOWED_HOTKEYS: dict[str, list[int]] = {
 }
 
 DEFAULT_ALLOWED_APPS: dict[str, list[str]] = {
+    "brave": [
+        r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+        r"C:\Program Files (x86)\BraveSoftware\Brave-Browser\Application\brave.exe",
+        "brave.exe",
+    ],
+    "brave browser": [
+        r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+        r"C:\Program Files (x86)\BraveSoftware\Brave-Browser\Application\brave.exe",
+        "brave.exe",
+    ],
+    "chrome": [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        "chrome.exe",
+    ],
+    "google chrome": [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        "chrome.exe",
+    ],
+    "edge": [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        "msedge.exe",
+    ],
+    "microsoft edge": [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        "msedge.exe",
+    ],
+    "firefox": [
+        r"C:\Program Files\Mozilla Firefox\firefox.exe",
+        "firefox.exe",
+    ],
+    "browser": ["__default_browser__"],
     "notepad": ["notepad.exe"],
     "calculator": ["calc.exe"],
     "calc": ["calc.exe"],
     "paint": ["mspaint.exe"],
     "explorer": ["explorer.exe"],
     "files": ["explorer.exe"],
+    "file explorer": ["explorer.exe"],
     "vscode": ["code"],
+    "vs code": ["code"],
     "code": ["code"],
-    "chrome": ["chrome.exe"],
-    "edge": ["msedge.exe"],
-    "browser": ["__default_browser__"],
     "settings": ["__settings__"],
+    "task manager": ["taskmgr.exe"],
+    "taskmgr": ["taskmgr.exe"],
+    "spotify": ["spotify.exe"],
+    "vlc": [r"C:\Program Files\VideoLAN\VLC\vlc.exe", "vlc.exe"],
 }
+
+_DELETE_COMMAND_PATTERN = re.compile(
+    r"(?i)(?:^|[;&|]\s*|\s)(?:remove-item|del|erase|rm|rmdir|rd|ri|format(?:-volume)?|clear-content|diskpart)\b"
+    r"|shutil\.rmtree|os\.remove|os\.unlink|pathlib.*unlink|\.delete\(",
+)
+
+
+def _contains_delete_command(command: str) -> bool:
+    return bool(_DELETE_COMMAND_PATTERN.search(command))
+
+
+def _resolve_executable(candidates: list[str]) -> str:
+    for c in candidates:
+        if c.startswith("__") and c.endswith("__"):
+            return c
+        if Path(c).exists():
+            return c
+        found = shutil.which(c)
+        if found:
+            return found
+    return candidates[0]
 
 
 def _default_clipboard_get() -> str:
@@ -89,6 +147,9 @@ def _default_app_launcher(exe: str) -> None:
     if exe == "__settings__":
         os.startfile("ms-settings:")  # type: ignore[attr-defined]
         return
+    if Path(exe).exists():
+        subprocess.Popen([exe], shell=False)
+        return
     try:
         os.startfile(exe)  # type: ignore[attr-defined]
     except OSError:
@@ -96,6 +157,17 @@ def _default_app_launcher(exe: str) -> None:
 
 
 def _default_url_opener(url: str) -> None:
+    webbrowser.open(url, new=2)
+
+
+def _default_browser_url_opener(url: str, browser: str, allowed_apps: dict[str, list[str]]) -> None:
+    key = browser.strip().lower()
+    candidates = allowed_apps.get(key)
+    if candidates:
+        exe = _resolve_executable(candidates)
+        if exe not in ("__default_browser__", "__settings__") and (Path(exe).exists() or shutil.which(exe)):
+            subprocess.Popen([exe, "--new-tab", url], shell=False)
+            return
     webbrowser.open(url, new=2)
 
 
@@ -116,6 +188,20 @@ def _default_window_lister() -> list[dict[str, Any]]:
     from sunflower_windows_agent.ui_automation import WindowsUIAutomation
 
     return WindowsUIAutomation().list_windows()
+
+
+def _default_window_focuser(title_contains: str) -> str:
+    from pywinauto import Desktop
+
+    needle = title_contains.strip().lower()
+    if not needle:
+        raise ValueError("Window title query must not be empty")
+    for win in Desktop(backend="uia").windows():
+        title = (win.window_text() or "").strip()
+        if title and win.is_visible() and needle in title.lower():
+            win.set_focus()
+            return title
+    raise FileNotFoundError(f"No open window matching '{title_contains}'")
 
 
 def _default_shell_runner(command: str) -> str:
@@ -139,7 +225,11 @@ def _normalize_http_url(raw_url: str) -> str:
     if not initial.scheme:
         cleaned = "https://" + cleaned
     parsed = urllib.parse.urlparse(cleaned)
-    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc or any(c.isspace() for c in parsed.netloc):
+    if (
+        parsed.scheme.lower() not in ("http", "https")
+        or not parsed.netloc
+        or any(c.isspace() for c in parsed.netloc)
+    ):
         raise ValueError(f"Only http/https URLs are allowed: {raw_url}")
     return cleaned
 
@@ -153,9 +243,11 @@ class WindowsToolContext:
     app_launcher: Callable[[str], None] = _default_app_launcher
     shell_runner: Callable[[str], str] = _default_shell_runner
     url_opener: Callable[[str], None] = _default_url_opener
+    browser_url_opener: Callable[[str, str, dict[str, list[str]]], None] | None = None
     hotkey_sender: Callable[[list[int]], None] = _default_hotkey_sender
     text_typer: Callable[[str], None] = _default_text_typer
     window_lister: Callable[[], list[dict[str, Any]]] = _default_window_lister
+    window_focuser: Callable[[str], str] = _default_window_focuser
 
 
 def execute_windows_tool(
@@ -171,6 +263,10 @@ def execute_windows_tool(
 
     if tool_name == "windows.list_windows":
         return {"windows": ctx.window_lister()}
+
+    if tool_name == "windows.focus_window":
+        focused = ctx.window_focuser(str(args.get("title", "")))
+        return {"focused": focused}
 
     if tool_name == "windows.list_study_files":
         raw_root = str(args.get("root", "")) or str(ctx.allowed_roots[0])
@@ -204,24 +300,37 @@ def execute_windows_tool(
 
     if tool_name == "windows.open_url":
         safe_url = _normalize_http_url(str(args.get("url", "")))
-        ctx.url_opener(safe_url)
-        return {"opened_url": safe_url}
+        browser = str(args.get("browser", "")).strip()
+        if browser:
+            opener = ctx.browser_url_opener or _default_browser_url_opener
+            opener(safe_url, browser, ctx.allowed_apps)
+        else:
+            ctx.url_opener(safe_url)
+        return {"opened_url": safe_url, "browser": browser or "default"}
 
     if tool_name == "windows.search_web":
         query = str(args.get("query", "")).strip()
         if not query:
             raise ValueError("Search query must not be empty")
         url = f"https://www.google.com/search?q={urllib.parse.quote_plus(query)}"
-        ctx.url_opener(url)
-        return {"searched": query, "opened_url": url}
+        browser = str(args.get("browser", "")).strip()
+        if browser:
+            opener = ctx.browser_url_opener or _default_browser_url_opener
+            opener(url, browser, ctx.allowed_apps)
+        else:
+            ctx.url_opener(url)
+        return {"searched": query, "opened_url": url, "browser": browser or "default"}
 
     if tool_name == "windows.open_allowed_app":
         app_name = str(args.get("app_name", "")).strip().lower()
         exe_list = ctx.allowed_apps.get(app_name)
         if not exe_list:
-            raise PermissionError(f"App not in Sunflower allowlist: {app_name}")
-        ctx.app_launcher(exe_list[0])
-        return {"launched": exe_list[0]}
+            raise PermissionError(
+                f"App '{app_name}' not in allowlist. Available: {', '.join(sorted(ctx.allowed_apps))}"
+            )
+        resolved = _resolve_executable(exe_list)
+        ctx.app_launcher(resolved)
+        return {"launched": resolved, "app_name": app_name}
 
     if tool_name == "windows.press_hotkey":
         name = str(args.get("name", "")).strip().lower().replace(" ", "_").replace("-", "_")
@@ -250,6 +359,10 @@ def execute_windows_tool(
         command = str(args.get("command", "")).strip()
         if not command:
             raise ValueError("Command must not be empty")
+        if _contains_delete_command(command):
+            raise PermissionError(
+                "File deletion commands are blocked. Use windows.delete_file with explicit approval."
+            )
         output = ctx.shell_runner(command)
         return {"output": output[:32_768]}
 

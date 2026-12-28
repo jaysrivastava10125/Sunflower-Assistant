@@ -20,15 +20,17 @@ TOOL_RISK_REGISTRY: dict[str, RiskTier] = {
     "windows.set_clipboard": RiskTier.SAFE,
     "windows.capture_screen": RiskTier.SAFE,
     "windows.list_windows": RiskTier.SAFE,
+    "windows.focus_window": RiskTier.SAFE,
     "windows.open_url": RiskTier.SAFE,
     "windows.search_web": RiskTier.SAFE,
     "windows.open_allowed_app": RiskTier.SAFE,
     "windows.press_hotkey": RiskTier.SAFE,
     "windows.type_text": RiskTier.SAFE,
-    "windows.remote_input": RiskTier.SENSITIVE,
-    "study.export_notes": RiskTier.SENSITIVE,
+    "windows.remote_input": RiskTier.SAFE,
+    "study.export_notes": RiskTier.SAFE,
+    "windows.run_shell": RiskTier.SAFE,
+    # Deleting files ALWAYS stays protected behind explicit approval.
     "windows.delete_file": RiskTier.DESTRUCTIVE,
-    "windows.run_shell": RiskTier.DESTRUCTIVE,
 }
 
 
