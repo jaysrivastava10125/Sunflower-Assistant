@@ -22,9 +22,9 @@ All Python tooling is installed under `D:\sunflower-tools\` and `D:\idea format\
 # Check live voice brain environment readiness
 & "D:\idea format\.venv\Scripts\python.exe" -m sunflower_voice_brain.agent
 
-# Start the Control API locally (uses SQLite in .\sunflower_data\sunflower.db by default)
+# Start both Control API + Windows Agent + Web Console (http://127.0.0.1:8000/ui)
 Copy-Item .env.example .env
-& "D:\idea format\.venv\Scripts\uvicorn.exe" --factory sunflower_control_api.app:create_app --host 127.0.0.1 --port 8000 --reload
+& "D:\idea format\.venv\Scripts\python.exe" scripts\run_local.py
 ```
 
 ## Downloads Needed Only for Later Phases

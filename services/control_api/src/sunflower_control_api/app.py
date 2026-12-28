@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import secrets
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import jwt
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -20,6 +23,7 @@ from sunflower_control_api.auth import (
 )
 from sunflower_control_api.config import Settings
 from sunflower_control_api.db import create_session_factory, init_db
+from sunflower_control_api.events import EventBus
 from sunflower_control_api.livekit_tokens import (
     LiveKitNotConfiguredError,
     mint_livekit_token,
@@ -80,6 +84,19 @@ class FlashcardReviewRequest(BaseModel):
     quality: int = Field(ge=0, le=5)
 
 
+class ConceptUpsertRequest(BaseModel):
+    subject: str = Field(min_length=1, max_length=160)
+    title: str = Field(min_length=1, max_length=240)
+    mastery_score: int = Field(ge=0, le=100)
+    weak_notes: str = ""
+
+
+class FlashcardCreateRequest(BaseModel):
+    concept_id: str = Field(min_length=1)
+    front: str = Field(min_length=1)
+    back: str = Field(min_length=1)
+
+
 def _serialize_device(device: Device) -> dict:
     return {
         "id": device.id,
@@ -116,6 +133,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Sunflower Control API", version="0.1.0")
     app.state.settings = cfg
+    event_bus = EventBus()
+    app.state.event_bus = event_bus
+    ui_html_path = Path(__file__).parent / "ui" / "index.html"
 
     def get_db() -> Generator[Session, None, None]:
         db = session_factory()
@@ -156,6 +176,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health")
     def health() -> dict:
         return {"ok": True, "service": "sunflower-control-api"}
+
+    @app.get("/ui", response_class=HTMLResponse)
+    def ui_console() -> HTMLResponse:
+        if not ui_html_path.exists():
+            raise HTTPException(status_code=404, detail="Sunflower UI asset missing")
+        return HTMLResponse(ui_html_path.read_text(encoding="utf-8"))
+
+    @app.websocket("/ws/events")
+    async def ws_events(websocket: WebSocket) -> None:
+        await websocket.accept()
+        loop = asyncio.get_running_loop()
+        event_bus.register(websocket, loop)
+        try:
+            while True:
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            event_bus.unregister(websocket)
+        except Exception:
+            event_bus.unregister(websocket)
 
     @app.post("/pair/challenge")
     def pair_challenge(db: Session = Depends(get_db)) -> dict:
@@ -211,6 +250,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         token = mint_device_jwt(device.id, device.platform, cfg.jwt_secret, cfg.jwt_ttl_seconds)
         _record_audit(db, "pair.confirmed", device_id=device.id, detail={"platform": device.platform})
+        event_bus.publish(
+            "pair.confirmed",
+            {"device_id": device.id, "name": device.name, "platform": device.platform},
+        )
         return {"access_token": token, "device": _serialize_device(device)}
 
     @app.get("/devices")
@@ -233,6 +276,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         target.revoked_at = datetime.now(UTC)
         db.commit()
         _record_audit(db, "device.revoked", device_id=caller.id, detail={"target": device_id})
+        event_bus.publish("device.revoked", {"device_id": device_id})
         return {"ok": True, "revoked_id": device_id}
 
     @app.post("/livekit/token")
@@ -294,6 +338,128 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "status": session.status,
             "current_beat": session.current_beat,
         }
+
+    @app.get("/study/sessions")
+    def list_study_sessions(
+        _caller: Device = Depends(require_active_device),
+        db: Session = Depends(get_db),
+    ) -> list[dict]:
+        sessions = StudyRepository(db).list_sessions()
+        return [
+            {
+                "id": s.id,
+                "topic": s.topic,
+                "persona": s.persona,
+                "planned_minutes": s.planned_minutes,
+                "status": s.status,
+                "current_beat": s.current_beat,
+                "rolling_summary": s.rolling_summary,
+                "started_at": _as_utc(s.started_at).isoformat(),
+            }
+            for s in sessions
+        ]
+
+    @app.post("/study/concepts")
+    def upsert_study_concept(
+        req: ConceptUpsertRequest,
+        _caller: Device = Depends(require_active_device),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        concept = StudyRepository(db).upsert_concept(
+            subject=req.subject,
+            title=req.title,
+            mastery_score=req.mastery_score,
+            weak_notes=req.weak_notes,
+        )
+        return {
+            "id": concept.id,
+            "subject": concept.subject,
+            "title": concept.title,
+            "mastery_score": concept.mastery_score,
+            "weak_notes": concept.weak_notes,
+        }
+
+    @app.get("/study/concepts")
+    def list_study_concepts(
+        _caller: Device = Depends(require_active_device),
+        db: Session = Depends(get_db),
+    ) -> list[dict]:
+        return [
+            {
+                "id": c.id,
+                "subject": c.subject,
+                "title": c.title,
+                "mastery_score": c.mastery_score,
+                "weak_notes": c.weak_notes,
+            }
+            for c in StudyRepository(db).list_concepts()
+        ]
+
+    @app.post("/study/flashcards")
+    def create_flashcard(
+        req: FlashcardCreateRequest,
+        _caller: Device = Depends(require_active_device),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        card = StudyRepository(db).add_flashcard(req.concept_id, req.front, req.back)
+        return {
+            "id": card.id,
+            "concept_id": card.concept_id,
+            "front": card.front,
+            "back": card.back,
+            "interval_days": card.interval_days,
+            "due_at": _as_utc(card.due_at).isoformat(),
+        }
+
+    @app.get("/study/sessions/{session_id}/export")
+    def export_study_session(
+        session_id: str,
+        _caller: Device = Depends(require_active_device),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        repo = StudyRepository(db)
+        session = repo.get_session(session_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="Study session not found")
+        turns = repo.list_turns(session_id)
+        concepts = repo.list_concepts()
+        cards = repo.list_flashcards()
+
+        lines = [
+            f"# Sunflower Study Notes: {session.topic}",
+            "",
+            f"- **Persona:** `{session.persona}`",
+            f"- **Planned Duration:** {session.planned_minutes} min",
+            f"- **Status:** {session.status}",
+            "",
+            "## Summary",
+            (session.final_summary or session.rolling_summary or "Session in progress.").strip(),
+            "",
+            "## Concepts",
+        ]
+        if concepts:
+            for c in concepts:
+                note = f" — Review: {c.weak_notes}" if c.weak_notes else ""
+                lines.append(f"- **{c.title}** ({c.subject}, mastery {c.mastery_score}%){note}")
+        else:
+            lines.append("- (none recorded)")
+
+        lines.extend(["", "## Flashcards"])
+        if cards:
+            for card in cards:
+                lines.append(f"- **Q:** {card.front}")
+                lines.append(f"  **A:** {card.back}")
+        else:
+            lines.append("- (none generated)")
+
+        lines.extend(["", "## Transcript Log"])
+        if turns:
+            for t in turns:
+                lines.append(f"- **{t.role}:** {t.text_transcript}")
+        else:
+            lines.append("- (no turns recorded)")
+
+        return {"session_id": session.id, "topic": session.topic, "markdown": "\n".join(lines) + "\n"}
 
     @app.post("/study/sessions/{session_id}/turns")
     def add_study_turn(

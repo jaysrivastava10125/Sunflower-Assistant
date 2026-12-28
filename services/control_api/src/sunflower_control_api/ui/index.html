@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sunflower — Local Control & Study Console</title>
+  <style>
+    :root {
+      --bg: #0f0d0a;
+      --panel: #191510;
+      --panel-2: #221c15;
+      --border: #3a2f21;
+      --text: #f7efe4;
+      --muted: #b5a38d;
+      --amber: #f5b301;
+      --amber-soft: #ffcf56;
+      --danger: #e2554c;
+      --ok: #5bc27f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #231a0c 0%, var(--bg) 52%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 28px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(15, 13, 10, 0.85);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand h1 { margin: 0; font-size: 20px; letter-spacing: 0.4px; }
+    .brand span { color: var(--muted); font-size: 13px; }
+    .orb-wrap { position: relative; width: 34px; height: 34px; }
+    .orb {
+      width: 34px; height: 34px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #ffe699, var(--amber) 55%, #8f5c00 100%);
+      box-shadow: 0 0 22px rgba(245, 179, 1, 0.55);
+      animation: breathe 3.4s ease-in-out infinite;
+    }
+    @keyframes breathe {
+      0%, 100% { transform: scale(0.94); box-shadow: 0 0 18px rgba(245, 179, 1, 0.45); }
+      50% { transform: scale(1.06); box-shadow: 0 0 34px rgba(245, 179, 1, 0.85); }
+    }
+    .status-pill {
+      padding: 6px 12px; border-radius: 999px; font-size: 12px;
+      border: 1px solid var(--border); background: var(--panel);
+    }
+    main { max-width: 1120px; margin: 0 auto; padding: 24px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+    .tab {
+      background: var(--panel); color: var(--muted); border: 1px solid var(--border);
+      padding: 10px 16px; border-radius: 10px; cursor: pointer; font-weight: 600;
+    }
+    .tab.active {
+      background: rgba(245, 179, 1, 0.14); color: var(--amber-soft); border-color: var(--amber);
+    }
+    .panel { display: none; }
+    .panel.active { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .card.wide { grid-column: 1 / -1; }
+    .card h2 { margin: 0; font-size: 16px; color: var(--amber-soft); }
+    label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+    input, select, textarea {
+      width: 100%; background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px;
+      font-family: inherit; font-size: 14px;
+    }
+    textarea { min-height: 76px; resize: vertical; }
+    button {
+      background: var(--amber); color: #1a1306; border: none; border-radius: 8px;
+      padding: 9px 14px; font-weight: 700; cursor: pointer; font-size: 13px;
+    }
+    button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: var(--danger); color: white; }
+    button.ok { background: var(--ok); color: #091d10; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .list { display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto; }
+    .item {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; font-size: 13px; display: flex; justify-content: space-between;
+      align-items: center; gap: 10px;
+    }
+    .badge {
+      padding: 2px 8px; border-radius: 999px; font-size: 11px;
+      border: 1px solid var(--border); color: var(--amber-soft);
+    }
+    pre {
+      margin: 0; background: #0c0a07; border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px; overflow-x: auto; font-size: 12px; color: #f3e4cb;
+      white-space: pre-wrap; max-height: 280px;
+    }
+    .muted { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="orb-wrap"><div class="orb"></div></div>
+      <div>
+        <h1>Sunflower</h1>
+        <span>Local Control Hub &amp; Study Mode Console</span>
+      </div>
+    </div>
+    <div class="row">
+      <div id="wsStatus" class="status-pill">WS: connecting...</div>
+      <div id="authStatus" class="status-pill">Not paired</div>
+    </div>
+  </header>
+
+  <main>
+    <div class="tabs">
+      <button class="tab active" data-tab="devices">Devices &amp; Pairing</button>
+      <button class="tab" data-tab="study">Study Mode</button>
+      <button class="tab" data-tab="pc">PC Tasks &amp; Approvals</button>
+      <button class="tab" data-tab="roadmap">Phase Status</button>
+    </div>
+
+    <section id="devices" class="panel active">
+      <div class="card">
+        <h2>Pair This Browser (Ed25519)</h2>
+        <div>
+          <label>Device Name</label>
+          <input id="devName" value="Windows Console" />
+        </div>
+        <div>
+          <label>Platform</label>
+          <select id="devPlatform">
+            <option value="windows">windows (full_control)</option>
+            <option value="android">android (full_control)</option>
+            <option value="ios">ios (view_only + app_intents)</option>
+          </select>
+        </div>
+        <div>
+          <label>Pairing Code (from .env SUNFLOWER_PAIRING_CODE)</label>
+          <input id="pairCode" value="sunflower-dev-pair" />
+        </div>
+        <button id="pairBtn">Pair Device</button>
+        <div class="muted" id="pairMsg">Uses the browser's built-in Ed25519 Web Crypto or paste a token below.</div>
+      </div>
+
+      <div class="card">
+        <h2>Paired Devices</h2>
+        <div class="row">
+          <button class="secondary" id="refreshDevices">Refresh</button>
+        </div>
+        <div id="deviceList" class="list"><div class="muted">Pair first to view devices.</div></div>
+      </div>
+
+      <div class="card wide">
+        <h2>Live Event Feed (WebSocket)</h2>
+        <div id="eventLog" class="list"><div class="muted">Waiting for live events...</div></div>
+      </div>
+    </section>
+
+    <section id="study" class="panel">
+      <div class="card">
+        <h2>Start 1–2 Hour Study Session</h2>
+        <div><label>Topic</label><input id="studyTopic" placeholder="e.g. Operating Systems — Virtual Memory" /></div>
+        <div class="row">
+          <div style="flex:1">
+            <label>Persona</label>
+            <select id="studyPersona">
+              <option value="classic">classic (Jarvis-like)</option>
+              <option value="mentor">mentor (Warm Tutor)</option>
+              <option value="drill">drill (Rapid Coach)</option>
+            </select>
+          </div>
+          <div style="width:120px">
+            <label>Minutes</label>
+            <input id="studyMinutes" type="number" value="90" min="5" max="240" />
+          </div>
+        </div>
+        <button id="startStudyBtn">Start Study Session</button>
+        <div class="muted" id="activeSessionLabel">No active session.</div>
+      </div>
+
+      <div class="card">
+        <h2>Ask, Tell &amp; Learn Turn Log</h2>
+        <div class="row">
+          <select id="turnRole" style="width:130px">
+            <option value="user">user</option>
+            <option value="sunflower">sunflower</option>
+          </select>
+          <input id="turnText" placeholder="Write a question or summary..." style="flex:1" />
+          <button id="addTurnBtn">Log Turn</button>
+        </div>
+        <div><label>Rolling Summary Checkpoint</label><textarea id="rollingSummary" placeholder="Key points learned so far..."></textarea></div>
+        <div class="row">
+          <button class="secondary" id="saveCheckpointBtn">Save Checkpoint</button>
+          <button class="secondary" id="exportMdBtn">Export Markdown</button>
+        </div>
+        <pre id="exportedMd">Exported Markdown study notes will appear here.</pre>
+      </div>
+
+      <div class="card wide">
+        <h2>SM-2 Flashcards Due</h2>
+        <div class="row">
+          <button class="secondary" id="loadCardsBtn">Load Due Flashcards</button>
+        </div>
+        <div id="cardsList" class="list"><div class="muted">No flashcards loaded yet.</div></div>
+      </div>
+    </section>
+
+    <section id="pc" class="panel">
+      <div class="card">
+        <h2>Windows Agent Connection</h2>
+        <div><label>Agent URL</label><input id="agentUrl" value="http://127.0.0.1:8001" /></div>
+        <div class="row">
+          <button class="secondary" id="agentStatusBtn">Check Agent</button>
+          <button class="danger" id="killBtn">Kill Switch</button>
+          <button class="ok" id="resetKillBtn">Reset</button>
+        </div>
+        <pre id="agentStatusOut">Click "Check Agent" after starting the local Windows agent.</pre>
+      </div>
+
+      <div class="card">
+        <h2>Run Tool / Queue Approval</h2>
+        <div>
+          <label>Tool Name</label>
+          <select id="toolName">
+            <option value="windows.get_system_info">windows.get_system_info (safe)</option>
+            <option value="windows.get_clipboard">windows.get_clipboard (safe)</option>
+            <option value="windows.open_allowed_app">windows.open_allowed_app (sensitive)</option>
+            <option value="windows.set_clipboard">windows.set_clipboard (sensitive)</option>
+          </select>
+        </div>
+        <div><label>Args (JSON)</label><input id="toolArgs" value='{}' /></div>
+        <button id="execToolBtn">Execute Tool</button>
+        <pre id="execOut"></pre>
+      </div>
+
+      <div class="card wide">
+        <h2>Pending Approvals</h2>
+        <div class="row"><button class="secondary" id="refreshApprovalsBtn">Refresh Approvals</button></div>
+        <div id="approvalsList" class="list"><div class="muted">No pending approvals.</div></div>
+      </div>
+    </section>
+
+    <section id="roadmap" class="panel">
+      <div class="card wide">
+        <h2>Sunflower Phase Readiness</h2>
+        <div class="list">
+          <div class="item"><span>Core Backend, Safety Gate, Pairing &amp; Study Engine</span><span class="badge">Done</span></div>
+          <div class="item"><span>Phase 1 — Live Control Hub &amp; Local Web Console (0 downloads)</span><span class="badge">Active</span></div>
+          <div class="item"><span>Phase 2 — Live Human-Like Voice &amp; PDF Study Mode (Gemini Live + LiveKit)</span><span class="badge">Awaiting Download Gate #1 (D:)</span></div>
+          <div class="item"><span>Phase 3 — Windows Remote Desktop Stream &amp; Tray Kill Switch</span><span class="badge">Awaiting Download Gate #2 (D:)</span></div>
+          <div class="item"><span>Phase 4 — Flutter App (Windows + Android) &amp; Bidirectional Control</span><span class="badge">Awaiting Download Gate #3 (D:)</span></div>
+          <div class="item"><span>Phase 5 — iOS Companion (view-only + Shortcuts) &amp; 24/7 Cloud Hosting</span><span class="badge">Mac/CI + VPS</span></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let jwtToken = localStorage.getItem("sunflower_jwt") || "";
+    let activeSessionId = localStorage.getItem("sunflower_session") || "";
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const headers = () => jwtToken ? { "Authorization": `Bearer ${jwtToken}`, "Content-Type": "application/json" } : { "Content-Type": "application/json" };
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        $(btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    function updateAuthBadge() {
+      $("authStatus").textContent = jwtToken ? "Paired (JWT saved)" : "Not paired";
+    }
+    updateAuthBadge();
+
+    function connectWs() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      const ws = new WebSocket(`${proto}://${location.host}/ws/events`);
+      ws.onopen = () => { $("wsStatus").textContent = "WS: live"; };
+      ws.onclose = () => { $("wsStatus").textContent = "WS: offline"; setTimeout(connectWs, 3000); };
+      ws.onmessage = (ev) => {
+        const data = JSON.parse(ev.data);
+        const log = $("eventLog");
+        if (log.querySelector(".muted")) log.innerHTML = "";
+        const row = document.createElement("div");
+        row.className = "item";
+        row.innerHTML = `<span><strong>${esc(data.type)}</strong> ${esc(JSON.stringify(data.payload))}</span><span class="badge">${esc((data.ts || "").slice(11,19))}</span>`;
+        log.prepend(row);
+      };
+    }
+    connectWs();
+
+    function bufToB64(buf) {
+      return btoa(String.fromCharCode(...new Uint8Array(buf)));
+    }
+
+    $("pairBtn").addEventListener("click", async () => {
+      try {
+        const kp = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+        const pubRaw = await crypto.subtle.exportKey("raw", kp.publicKey);
+        const chRes = await fetch("/pair/challenge", { method: "POST" });
+        const ch = await chRes.json();
+        const sigBuf = await crypto.subtle.sign({ name: "Ed25519" }, kp.privateKey, new TextEncoder().encode(ch.nonce));
+        const res = await fetch("/pair/confirm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            challenge_id: ch.challenge_id,
+            pairing_code: $("pairCode").value.trim(),
+            device_name: $("devName").value.trim(),
+            platform: $("devPlatform").value,
+            public_key_b64: bufToB64(pubRaw),
+            signature_b64: bufToB64(sigBuf),
+          }),
+        });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.detail || "Pairing failed");
+        jwtToken = body.access_token;
+        localStorage.setItem("sunflower_jwt", jwtToken);
+        updateAuthBadge();
+        $("pairMsg").textContent = `Paired as ${body.device.name} (${body.device.capabilities.screen_mode}).`;
+        loadDevices();
+      } catch (err) {
+        $("pairMsg").textContent = `Error: ${err.message}`;
+      }
+    });
+
+    async function loadDevices() {
+      if (!jwtToken) return;
+      const res = await fetch("/devices", { headers: headers() });
+      const list = $("deviceList");
+      if (!res.ok) { list.innerHTML = `<div class="muted">Auth error (${res.status})</div>`; return; }
+      const devs = await res.json();
+      list.innerHTML = devs.length ? "" : `<div class="muted">No active devices.</div>`;
+      devs.forEach((d) => {
+        const row = document.createElement("div");
+        row.className = "item";
+        row.innerHTML = `<span><strong>${esc(d.name)}</strong> (${esc(d.platform)}) <span class="badge">${esc(d.capabilities.screen_mode)}</span></span>`;
+        const rev = document.createElement("button");
+        rev.className = "danger"; rev.textContent = "Revoke";
+        rev.onclick = async () => { await fetch(`/devices/${d.id}`, { method: "DELETE", headers: headers() }); loadDevices(); };
+        row.appendChild(rev);
+        list.appendChild(row);
+      });
+    }
+    $("refreshDevices").addEventListener("click", loadDevices);
+
+    $("startStudyBtn").addEventListener("click", async () => {
+      const res = await fetch("/study/sessions", {
+        method: "POST", headers: headers(),
+        body: JSON.stringify({
+          topic: $("studyTopic").value.trim() || "General Study",
+          persona: $("studyPersona").value,
+          planned_minutes: Number($("studyMinutes").value) || 90,
+        }),
+      });
+      const body = await res.json();
+      if (res.ok) {
+        activeSessionId = body.id;
+        localStorage.setItem("sunflower_session", activeSessionId);
+        $("activeSessionLabel").textContent = `Active: ${body.topic} (${body.persona}, ${body.planned_minutes}m) — ID ${body.id.slice(0,8)}`;
+      }
+    });
+
+    $("addTurnBtn").addEventListener("click", async () => {
+      if (!activeSessionId) return;
+      await fetch(`/study/sessions/${activeSessionId}/turns`, {
+        method: "POST", headers: headers(),
+        body: JSON.stringify({ role: $("turnRole").value, text_transcript: $("turnText").value.trim() }),
+      });
+      $("turnText").value = "";
+    });
+
+    $("saveCheckpointBtn").addEventListener("click", async () => {
+      if (!activeSessionId) return;
+      await fetch(`/study/sessions/${activeSessionId}/checkpoint`, {
+        method: "POST", headers: headers(),
+        body: JSON.stringify({ rolling_summary: $("rollingSummary").value, current_beat: "explain" }),
+      });
+    });
+
+    $("exportMdBtn").addEventListener("click", async () => {
+      if (!activeSessionId) return;
+      const res = await fetch(`/study/sessions/${activeSessionId}/export`, { headers: headers() });
+      const body = await res.json();
+      $("exportedMd").textContent = body.markdown || JSON.stringify(body, null, 2);
+    });
+
+    $("loadCardsBtn").addEventListener("click", async () => {
+      const res = await fetch("/study/flashcards/due", { headers: headers() });
+      const cards = res.ok ? await res.json() : [];
+      const wrap = $("cardsList");
+      wrap.innerHTML = cards.length ? "" : `<div class="muted">No due flashcards right now.</div>`;
+      cards.forEach((c) => {
+        const row = document.createElement("div");
+        row.className = "item";
+        row.innerHTML = `<span><strong>Q:</strong> ${esc(c.front)} <span class="muted">→ A: ${esc(c.back)}</span></span>`;
+        const ok = document.createElement("button");
+        ok.className = "ok"; ok.textContent = "Got It (5)";
+        ok.onclick = async () => {
+          await fetch(`/study/flashcards/${c.id}/review`, { method: "POST", headers: headers(), body: JSON.stringify({ quality: 5 }) });
+          $("loadCardsBtn").click();
+        };
+        row.appendChild(ok);
+        wrap.appendChild(row);
+      });
+    });
+
+    const aUrl = () => $("agentUrl").value.replace(/\/$/, "");
+    $("agentStatusBtn").addEventListener("click", async () => {
+      try {
+        const r = await fetch(`${aUrl()}/agent/status`);
+        $("agentStatusOut").textContent = JSON.stringify(await r.json(), null, 2);
+      } catch (e) { $("agentStatusOut").textContent = `Offline: ${e.message}`; }
+    });
+    $("killBtn").addEventListener("click", async () => {
+      const r = await fetch(`${aUrl()}/agent/kill`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "console stop" }) });
+      $("agentStatusOut").textContent = JSON.stringify(await r.json(), null, 2);
+    });
+    $("resetKillBtn").addEventListener("click", async () => {
+      const r = await fetch(`${aUrl()}/agent/reset`, { method: "POST" });
+      $("agentStatusOut").textContent = JSON.stringify(await r.json(), null, 2);
+    });
+    $("execToolBtn").addEventListener("click", async () => {
+      const r = await fetch(`${aUrl()}/agent/execute`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          call_id: crypto.randomUUID(),
+          device_id: "windows-local",
+          tool_name: $("toolName").value,
+          args: JSON.parse($("toolArgs").value || "{}"),
+          requested_at: new Date().toISOString(),
+        }),
+      });
+      $("execOut").textContent = JSON.stringify(await r.json(), null, 2);
+      refreshApprovals();
+    });
+    async function refreshApprovals() {
+      try {
+        const r = await fetch(`${aUrl()}/agent/approvals`);
+        const items = await r.json();
+        const wrap = $("approvalsList");
+        wrap.innerHTML = items.length ? "" : `<div class="muted">No pending approvals.</div>`;
+        items.forEach((p) => {
+          const row = document.createElement("div");
+          row.className = "item";
+          row.innerHTML = `<span><strong>${esc(p.tool_name)}</strong> <span class="badge">${esc(p.risk_tier)}</span> ${esc(JSON.stringify(p.args))}</span>`;
+          const btns = document.createElement("div");
+          btns.className = "row";
+          const a = document.createElement("button"); a.className = "ok"; a.textContent = "Approve";
+          a.onclick = async () => { const res = await fetch(`${aUrl()}/agent/approvals/${p.request_id}/approve`, { method: "POST" }); $("execOut").textContent = JSON.stringify(await res.json(), null, 2); refreshApprovals(); };
+          const d = document.createElement("button"); d.className = "danger"; d.textContent = "Deny";
+          d.onclick = async () => { await fetch(`${aUrl()}/agent/approvals/${p.request_id}/deny`, { method: "POST" }); refreshApprovals(); };
+          btns.append(a, d); row.appendChild(btns); wrap.appendChild(row);
+        });
+      } catch {}
+    }
+    $("refreshApprovalsBtn").addEventListener("click", refreshApprovals);
+  </script>
+</body>
+</html>

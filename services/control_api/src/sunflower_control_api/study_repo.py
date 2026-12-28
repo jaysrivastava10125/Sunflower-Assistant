@@ -62,6 +62,26 @@ class StudyRepository:
     def get_session(self, session_id: str) -> StudySession | None:
         return self._db.get(StudySession, session_id)
 
+    def list_sessions(self, limit: int = 20) -> list[StudySession]:
+        stmt = select(StudySession).order_by(StudySession.started_at.desc()).limit(limit)
+        return list(self._db.scalars(stmt))
+
+    def list_turns(self, session_id: str) -> list[StudyTurn]:
+        stmt = (
+            select(StudyTurn)
+            .where(StudyTurn.session_id == session_id)
+            .order_by(StudyTurn.id.asc())
+        )
+        return list(self._db.scalars(stmt))
+
+    def list_concepts(self) -> list[Concept]:
+        stmt = select(Concept).order_by(Concept.last_reviewed_at.desc())
+        return list(self._db.scalars(stmt))
+
+    def list_flashcards(self) -> list[Flashcard]:
+        stmt = select(Flashcard).order_by(Flashcard.due_at.asc())
+        return list(self._db.scalars(stmt))
+
     def append_turn(
         self, session_id: str, role: str, text_transcript: str
     ) -> StudyTurn:
