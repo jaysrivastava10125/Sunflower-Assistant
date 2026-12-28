@@ -147,9 +147,9 @@
         </div>
 
         <div class="row" style="justify-content:center;margin-top:10px;">
-          <div style="width:150px;text-align:left;">
-            <label>Room Name</label>
-            <input id="voiceRoom" value="sunflower" />
+          <div style="width:185px;text-align:left;">
+            <label>Room / Wake Name ("Hey ...")</label>
+            <input id="voiceRoom" value="sunflower" placeholder="e.g. friday, jarvis" />
           </div>
           <div style="width:270px;text-align:left;">
             <label>Standby Microphone (Windows Offline)</label>
@@ -585,7 +585,36 @@
     let usingLocalVosk = false;
     let wakeRec = null;
     let wakeRestartTimer = null;
-    const WAKE_REGEX = /(?:^|\b)hey\s*[,!]?\s*sun\s*flower\b[,!.:;\s]*|हे\s*सन\s*फ्लावर[,!.:;\s]*/i;
+
+    function currentWakeName() {
+      const raw = ($("voiceRoom").value || "").trim().toLowerCase().replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+      return raw || "sunflower";
+    }
+
+    function displayWakePhrase() {
+      const words = currentWakeName().split(" ").map((w) => w ? w[0].toUpperCase() + w.slice(1) : "");
+      return `Hey ${words.join(" ")}`;
+    }
+
+    function escapeRegex(str) {
+      return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+
+    function buildWakeRegex() {
+      const norm = currentWakeName();
+      const namePart = norm === "sunflower" ? "(?:sunflower|sun\\s*flower)" : escapeRegex(norm);
+      const suffix = norm === "sunflower" ? "|हे\\s*सन\\s*फ्लावर[,!.:;\\s]*" : "";
+      return new RegExp(`(?:^|\\b)hey\\s*[,!]?\\s*${namePart}(?!\\w)[,!.:;\\s]*${suffix}`, "i");
+    }
+
+    function syncWakeLabels() {
+      const phrase = displayWakePhrase();
+      $("enableWakeBtn").textContent = wakeEnabled ? `Listening for "${phrase}"` : `Enable "${phrase}"`;
+      if (!wakeEnabled && !inLiveCall) {
+        $("wakeStatus").textContent = `Wake word off — pick your microphone and click Enable "${phrase}". Runs offline on Windows (ignores all speech before wake).`;
+      }
+    }
+    syncWakeLabels();
 
     async function loadWakeMicrophones() {
       const sel = $("wakeMicSelect");
@@ -647,10 +676,12 @@
     async function startLocalVoskWake() {
       stopWakeRecognition();
       stopWakeWs();
+      const wname = currentWakeName();
+      const wphrase = displayWakePhrase();
       const stRes = await fetch(`${aUrl()}/agent/wake/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ device_index: selectedWakeDeviceIndex() }),
+        body: JSON.stringify({ device_index: selectedWakeDeviceIndex(), wake_name: wname }),
       });
       const st = await stRes.json();
       if (!stRes.ok || !st.model_ready) {
@@ -658,8 +689,8 @@
         return false;
       }
       usingLocalVosk = true;
-      $("wakeStatus").textContent = `Offline Windows standby active (${st.device_name || "mic"}) — say "Hey Sunflower"!`;
-      $("voiceState").textContent = 'Waiting quietly — say "Hey Sunflower" anytime.';
+      $("wakeStatus").textContent = `Offline Windows standby active (${st.device_name || "mic"}) — say "${wphrase}"!`;
+      $("voiceState").textContent = `Waiting quietly — say "${wphrase}" anytime.`;
       $("voiceOrb").style.opacity = "0.78";
 
       const wsUrl = aUrl().replace(/^http/, "ws") + "/agent/wake/ws";
@@ -673,16 +704,16 @@
             $("wakeStatus").textContent = `Wake mic error: ${msg.error}`;
           } else if (msg.running) {
             const dev = msg.device_name ? ` on ${msg.device_name}` : "";
-            $("wakeStatus").textContent = `Standby locked${dev} — ignoring all speech until you say "Hey Sunflower" (offline, nothing sent to AI).`;
+            $("wakeStatus").textContent = `Standby locked${dev} — ignoring all speech until you say "${displayWakePhrase()}" (offline, nothing sent to AI).`;
           }
         } else if (msg.type === "wake.detected") {
           wakeWaking = true;
           stopWakeWs();
           applyMeterVisual(0);
           playWakeChime();
-          $("voiceState").textContent = "Heard 'Hey Sunflower' — waking up and waiting for your command...";
-          $("wakeStatus").textContent = "Active — listening for your command (say 'go to sleep' to return to standby).";
-          addVoiceLine("Wake", `Detected offline: "${msg.phrase || "hey sunflower"}"`);
+          $("voiceState").textContent = `Heard "${displayWakePhrase()}" — waking up and waiting for your command...`;
+          $("wakeStatus").textContent = `Active — listening for your command (say "go to sleep" to return to standby).`;
+          addVoiceLine("Wake", `Detected offline: "${msg.phrase || wphrase}"`);
           await new Promise((r) => setTimeout(r, 150));
           try {
             await connectLiveVoice("");
@@ -757,18 +788,20 @@
           snippet += ev.results[i][0].transcript + " ";
         }
         snippet = snippet.trim();
-        if (snippet && WAKE_REGEX.test(snippet)) {
-          $("wakeStatus").textContent = 'Heard "Hey Sunflower"!';
+        const rx = buildWakeRegex();
+        const phrase = displayWakePhrase();
+        if (snippet && rx.test(snippet)) {
+          $("wakeStatus").textContent = `Heard "${phrase}"!`;
         }
-        const m = WAKE_REGEX.exec(snippet);
+        const m = rx.exec(snippet);
         if (m) {
           wakeWaking = true;
           const trailing = snippet.slice(m.index + m[0].length).replace(/^[,!.?:\s]+/, "").trim();
           stopWakeRecognition();
           playWakeChime();
-          $("voiceState").textContent = "Heard 'Hey Sunflower' — waking up and waiting for your command...";
-          $("wakeStatus").textContent = "Active — listening for your command (say 'go to sleep' to return to standby).";
-          addVoiceLine("Wake", trailing ? `Hey Sunflower -> "${trailing}"` : "Hey Sunflower detected!");
+          $("voiceState").textContent = `Heard "${phrase}" — waking up and waiting for your command...`;
+          $("wakeStatus").textContent = `Active — listening for your command (say "go to sleep" to return to standby).`;
+          addVoiceLine("Wake", trailing ? `${phrase} -> "${trailing}"` : `${phrase} detected!`);
           // Short pause so Windows releases the microphone cleanly to LiveKit
           await new Promise((r) => setTimeout(r, 180));
           try {
@@ -974,6 +1007,18 @@
       }
     });
 
+    $("voiceRoom").addEventListener("input", () => {
+      syncWakeLabels();
+    });
+
+    $("voiceRoom").addEventListener("change", async () => {
+      syncWakeLabels();
+      if (wakeEnabled && !inLiveCall && usingLocalVosk) {
+        await startLocalVoskWake();
+        addVoiceLine("Wake", `Updated wake command to "${displayWakePhrase()}"`);
+      }
+    });
+
     $("enableWakeBtn").addEventListener("click", async () => {
       if (!jwtToken) {
         $("voiceState").textContent = "Pair this browser first in the Devices & Pairing tab (using SUNFLOWER_PAIRING_CODE from .env).";
@@ -982,11 +1027,11 @@
       }
       wakeEnabled = true;
       $("stopVoiceBtn").disabled = false;
-      $("enableWakeBtn").textContent = 'Listening for "Hey Sunflower"';
+      syncWakeLabels();
       try {
         const ok = await startLocalVoskWake();
         if (ok) {
-          addVoiceLine("Wake", "Offline Windows Vosk standby started — say 'Hey Sunflower' anytime!");
+          addVoiceLine("Wake", `Offline Windows standby started — say "${displayWakePhrase()}" anytime!`);
           return;
         }
       } catch {}
@@ -1010,7 +1055,7 @@
 
     $("standbyBtn").addEventListener("click", async () => {
       wakeEnabled = true;
-      $("enableWakeBtn").textContent = 'Listening for "Hey Sunflower"';
+      syncWakeLabels();
       await returnToStandby();
     });
 
@@ -1026,8 +1071,7 @@
       wakeEnabled = false;
       stopWakeRecognition();
       await stopLocalVoskWake();
-      $("enableWakeBtn").textContent = 'Enable "Hey Sunflower"';
-      $("wakeStatus").textContent = 'Wake word off — click Enable "Hey Sunflower" to go hands-free.';
+      syncWakeLabels();
       await returnToStandby();
     });
   </script>

@@ -4,7 +4,12 @@ from sunflower_protocol.safety import ApprovalService, KillSwitch, SafetyGate
 from sunflower_windows_agent.dispatcher import WindowsDispatcher
 from sunflower_windows_agent.server import PendingApprovalQueue, create_agent_app
 from sunflower_windows_agent.tools import WindowsToolContext
-from sunflower_windows_agent.wake_listener import LocalWakeWordService, matches_local_wake
+from sunflower_windows_agent.wake_listener import (
+    LocalWakeWordService,
+    build_wake_grammar,
+    matches_local_wake,
+    normalize_wake_name,
+)
 
 
 def test_matches_local_wake_handles_vosk_phrases():
@@ -16,6 +21,19 @@ def test_matches_local_wake_handles_vosk_phrases():
     assert matches_local_wake("[unk]") is False
     assert matches_local_wake("[unk] hello") is False
     assert matches_local_wake("the weather") is False
+
+
+def test_dynamic_room_name_wake_grammar_and_matching():
+    assert normalize_wake_name("  Study_Room-2  ") == "study room 2"
+    assert normalize_wake_name("") == "sunflower"
+    assert matches_local_wake("hey friday", wake_name="friday") is True
+    assert matches_local_wake("friday", wake_name="friday") is False
+    assert matches_local_wake("hi friday", wake_name="friday") is False
+    assert matches_local_wake("hey sunflower", wake_name="friday") is False
+    assert matches_local_wake("hey my.room", wake_name="my.room") is True
+    assert "hey friday" in build_wake_grammar("friday")
+    assert "[unk]" in build_wake_grammar("friday")
+    assert "hey sun flower" in build_wake_grammar("sunflower")
 
 
 def test_wake_endpoints_start_stop_and_status(tmp_path):
@@ -38,6 +56,7 @@ def test_wake_endpoints_start_stop_and_status(tmp_path):
     class FakeWakeService:
         def __init__(self):
             self.running = False
+            self.wake_name = "sunflower"
             self.last_wake_id = 0
             self.last_phrase = ""
             self.last_heard = ""
@@ -47,14 +66,17 @@ def test_wake_endpoints_start_stop_and_status(tmp_path):
             return {
                 "running": self.running,
                 "model_ready": True,
+                "wake_name": self.wake_name,
+                "wake_phrase": f"hey {self.wake_name}",
                 "last_wake_id": self.last_wake_id,
                 "last_phrase": self.last_phrase,
                 "last_heard": self.last_heard,
                 "error": self.error,
             }
 
-        def start(self):
+        def start(self, device_index=None, wake_name="sunflower"):
             self.running = True
+            self.wake_name = normalize_wake_name(wake_name)
 
         def stop(self):
             self.running = False
@@ -69,7 +91,9 @@ def test_wake_endpoints_start_stop_and_status(tmp_path):
     )
     client = TestClient(app)
     assert client.get("/agent/wake/status").json()["running"] is False
-    assert client.post("/agent/wake/start").json()["running"] is True
+    started = client.post("/agent/wake/start", json={"wake_name": "Friday"}).json()
+    assert started["running"] is True
+    assert started["wake_phrase"] == "hey friday"
     assert client.post("/agent/wake/stop").json()["running"] is False
 
 

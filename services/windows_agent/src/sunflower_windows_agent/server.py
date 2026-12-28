@@ -66,6 +66,7 @@ class KillRequest(BaseModel):
 
 class WakeStartRequest(BaseModel):
     device_index: int | None = None
+    wake_name: str = "sunflower"
 
 
 def _serialize_pending(entry: PendingApproval) -> dict[str, Any]:
@@ -247,8 +248,9 @@ def create_agent_app(
         if kill_switch.is_engaged:
             raise HTTPException(status_code=423, detail="kill_switch_engaged")
         dev_idx = req.device_index if req is not None else None
+        wname = req.wake_name if req is not None else "sunflower"
         try:
-            waker.start(device_index=dev_idx)
+            waker.start(device_index=dev_idx, wake_name=wname)
         except TypeError:
             waker.start()
         return waker.status()
