@@ -19,7 +19,7 @@ REQUIRED_LIVE_ENV = (
     "GEMINI_API_KEY",
 )
 
-DEFAULT_GEMINI_LIVE_MODEL = "gemini-2.5-flash-native-audio-preview-09-25"
+DEFAULT_GEMINI_LIVE_MODEL = "gemini-live-1"
 DEFAULT_VOICE_NAME = "Puck"
 DEFAULT_TOOL_NAMES = (
     "list_study_files",

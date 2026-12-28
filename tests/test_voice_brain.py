@@ -118,7 +118,7 @@ def test_study_engine_beats_and_markdown_export():
 
 
 def test_gemini_live_config_enables_compression_and_resumption():
-    cfg = GeminiLiveConfigBuilder(model="gemini-2.5-flash-native-audio-preview-09-25").build(
+    cfg = GeminiLiveConfigBuilder(model="gemini-live-1").build(
         system_prompt="You are Sunflower",
         resume_handle="res-1",
     )

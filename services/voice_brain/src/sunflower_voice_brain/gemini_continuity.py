@@ -44,7 +44,7 @@ TransportFactory = Callable[[str | None, str | None], Awaitable[LiveTransport]]
 class GeminiLiveConfigBuilder:
     """Builds Gemini Live session config enabling unlimited compressed voice sessions."""
 
-    def __init__(self, model: str = "gemini-2.5-flash-native-audio-preview-09-25") -> None:
+    def __init__(self, model: str = "gemini-live-1") -> None:
         self.model = model
 
     def build(

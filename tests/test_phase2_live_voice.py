@@ -77,11 +77,11 @@ def test_build_realtime_session_spec_configures_gemini_live_continuity(monkeypat
     monkeypatch.setenv("LIVEKIT_API_KEY", "LK_KEY")
     monkeypatch.setenv("LIVEKIT_API_SECRET", "LK_SECRET")
     monkeypatch.setenv("GEMINI_API_KEY", "GEM_KEY")
-    monkeypatch.setenv("GEMINI_LIVE_MODEL", "gemini-2.5-flash-native-audio-preview-09-25")
+    monkeypatch.setenv("GEMINI_LIVE_MODEL", "gemini-live-1")
 
     assert check_live_env() == []
     spec = build_realtime_session_spec(persona=StudyPersona.CLASSIC, mode="study")
-    assert spec["model"] == "gemini-2.5-flash-native-audio-preview-09-25"
+    assert spec["model"] == "gemini-live-1"
     assert "Sunflower" in spec["instructions"]
     assert spec["enable_barge_in"] is True
     assert spec["live_config"]["contextWindowCompression"] == {"slidingWindow": {}}
