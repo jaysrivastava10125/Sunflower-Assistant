@@ -89,6 +89,8 @@ def test_build_realtime_session_spec_configures_gemini_live_continuity(monkeypat
     assert "Sunflower" in spec["instructions"]
     assert spec["enable_barge_in"] is True
     assert spec["thinking_level"] == "LOW"
+    assert spec["silence_duration_ms"] == 250
+    assert spec["end_of_speech_sensitivity"] == "HIGH"
     assert spec["live_config"]["contextWindowCompression"] == {"slidingWindow": {}}
     assert "sessionResumption" in spec["live_config"]
     assert "open_url" in spec["tool_names"]

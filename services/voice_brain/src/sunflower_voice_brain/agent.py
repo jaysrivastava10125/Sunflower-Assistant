@@ -64,6 +64,8 @@ def build_realtime_session_spec(
         "instructions": instructions,
         "enable_barge_in": True,
         "thinking_level": "LOW",
+        "silence_duration_ms": 250,
+        "end_of_speech_sensitivity": "HIGH",
         "transcribe_text_only": True,
         "live_config": live_config,
         "tool_names": list(DEFAULT_TOOL_NAMES),
@@ -179,13 +181,21 @@ def create_livekit_server():
             return {"ok": True, "status": "sleeping"}
 
         # CRITICAL: gemini-live-1 requires thinking_level LOW/MEDIUM/HIGH to actually call tools!
-        # It also does not support enable_affective_dialog (removed to avoid warning).
+        # Aggressive VAD (silence_duration_ms=250 + HIGH sensitivity) cuts ~300-550ms per reply.
         llm = realtime.RealtimeModel(
             model=spec["model"],
             voice=spec["voice"],
             instructions=spec["instructions"],
             api_key=os.getenv("GEMINI_API_KEY", ""),
             thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),
+            realtime_input_config=types.RealtimeInputConfig(
+                automatic_activity_detection=types.AutomaticActivityDetection(
+                    start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
+                    end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_HIGH,
+                    prefix_padding_ms=100,
+                    silence_duration_ms=250,
+                )
+            ),
             input_audio_transcription=types.AudioTranscriptionConfig(),
             output_audio_transcription=types.AudioTranscriptionConfig(),
             context_window_compression=types.ContextWindowCompressionConfig(
@@ -217,7 +227,7 @@ def create_livekit_server():
         )
         await session.start(room=ctx.room, agent=agent)
         await session.generate_reply(
-            instructions="The user just woke you by saying 'Hey Sunflower'. Reply with just 'I'm listening.' and wait for their command."
+            instructions="Say only 'Yes?' concisely and wait for the user's command."
         )
 
     return server

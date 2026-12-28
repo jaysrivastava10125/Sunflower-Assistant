@@ -357,7 +357,7 @@ def create_agent_app(
                             "phrase": st.get("last_phrase", "hey sunflower"),
                         }
                     )
-                await asyncio.sleep(0.15)
+                await asyncio.sleep(0.04)
         except WebSocketDisconnect:
             return
         except Exception:

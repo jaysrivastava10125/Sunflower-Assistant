@@ -748,6 +748,7 @@
     let wakeRec = null;
     let wakeRestartTimer = null;
     let currentLevel = 0;
+    let prefetchedToken = null;
 
     // Lightweight 60fps Canvas radial holographic equalizer around the core
     const reactorCanvas = $("reactorCanvas");
@@ -1063,10 +1064,26 @@
       try { rec.start(); wakeRec = rec; } catch {}
     }
 
+    async function prefetchNextToken() {
+      if (!jwtToken || killEngaged) return;
+      const roomName = `${currentWakeName().replace(/\s+/g, "-")}-${Math.random().toString(36).slice(2, 7)}`;
+      try {
+        const res = await fetch("/livekit/token", {
+          method: "POST",
+          headers: headers(),
+          body: JSON.stringify({ room: roomName, agent_name: "sunflower-voice" }),
+        });
+        if (!res.ok) return;
+        const body = await res.json();
+        prefetchedToken = { roomName, url: body.url, token: body.token, fetchedAt: Date.now() };
+      } catch {}
+    }
+
     async function startStandby() {
       if (killEngaged || inLiveCall) return;
       stopWakeRecognition();
       stopWakeWs();
+      prefetchNextToken();
       const wname = currentWakeName();
       const wphrase = displayWakePhrase();
       setReactorMode("standby");
@@ -1098,7 +1115,7 @@
             playWakeChime();
             addFeed("Wake", `Heard "${displayWakePhrase()}"`);
             $("voiceState").textContent = `Awakening ${displayWakeName()}...`;
-            await new Promise((r) => setTimeout(r, 150));
+            await new Promise((r) => setTimeout(r, 40));
             try {
               await connectLiveVoice("");
             } catch (err) {
@@ -1140,20 +1157,28 @@
       inLiveCall = true;
       setReactorMode("active");
       $("voiceOrb").style.opacity = "1";
-      const roomName = `${currentWakeName().replace(/\s+/g, "-")}-${Math.random().toString(36).slice(2, 7)}`;
-      $("voiceState").textContent = `Linking ${displayWakeName()}...`;
-
-      const tokRes = await fetch("/livekit/token", {
-        method: "POST",
-        headers: headers(),
-        body: JSON.stringify({ room: roomName, agent_name: "sunflower-voice" }),
-      });
-      const tokBody = await tokRes.json();
-      if (!tokRes.ok) {
-        inLiveCall = false;
-        setReactorMode("standby");
-        throw new Error(tokBody.detail || `Token failed (${tokRes.status})`);
+      let roomName, tokUrl, tokJwt;
+      if (prefetchedToken && (Date.now() - prefetchedToken.fetchedAt) < 45 * 60 * 1000) {
+        ({ roomName, url: tokUrl, token: tokJwt } = prefetchedToken);
+        prefetchedToken = null;
+      } else {
+        roomName = `${currentWakeName().replace(/\s+/g, "-")}-${Math.random().toString(36).slice(2, 7)}`;
+        $("voiceState").textContent = `Linking ${displayWakeName()}...`;
+        const tokRes = await fetch("/livekit/token", {
+          method: "POST",
+          headers: headers(),
+          body: JSON.stringify({ room: roomName, agent_name: "sunflower-voice" }),
+        });
+        const tokBody = await tokRes.json();
+        if (!tokRes.ok) {
+          inLiveCall = false;
+          setReactorMode("standby");
+          throw new Error(tokBody.detail || `Token failed (${tokRes.status})`);
+        }
+        tokUrl = tokBody.url;
+        tokJwt = tokBody.token;
       }
+      $("voiceState").textContent = `Linking ${displayWakeName()}...`;
 
       const { Room, RoomEvent } = window.LivekitClient;
       lkRoom = new Room({ adaptiveStream: true, dynacast: true });
@@ -1182,7 +1207,7 @@
         if (inLiveCall) returnToStandby();
       });
 
-      await lkRoom.connect(tokBody.url, tokBody.token);
+      await lkRoom.connect(tokUrl, tokJwt);
       await lkRoom.localParticipant.setMicrophoneEnabled(true);
       micMuted = false;
       $("muteMicBtn").textContent = "Mute Mic";

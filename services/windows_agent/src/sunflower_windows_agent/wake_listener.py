@@ -214,7 +214,7 @@ class LocalWakeWordService:
                 if not stop_event.is_set():
                     audio_q.put(bytes(indata))
 
-            blocksize = max(1024, sample_rate // 4)
+            blocksize = max(512, sample_rate // 10)
             with sd.RawInputStream(
                 samplerate=sample_rate,
                 blocksize=blocksize,

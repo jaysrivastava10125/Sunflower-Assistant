@@ -14,7 +14,9 @@ _UNIFIED_CORE = (
 )
 
 _ACTION_RULES = (
-    "Critical tool rules: Keep spoken turns concise and natural (about 20–40 seconds unless asked to go deeper). "
+    "Speed & tool rules: Be FAST. For PC commands and simple questions, answer in 1 to 5 crisp words "
+    "(e.g. 'Done.', 'Opening YouTube.', 'Volume up.') — only give longer 20–40 seconds explanations when "
+    "the user asks you to explain, teach, or chat in depth. "
     "You have FULL permission to control the user's Windows PC EXCEPT deleting files. "
     "Whenever the user asks you to do a PC task — open Brave/Chrome/Edge, open a specific website in a specific "
     "browser (pass browser='brave' to open_url or search_web!), focus a window, press a shortcut (new_tab, close_tab, "
@@ -26,9 +28,9 @@ _ACTION_RULES = (
     "If read_screen says screen_share_disabled, politely ask the user to toggle Share Screen ON. "
     "Check the tool result: if ok is false, honestly explain the error and try another approach instead of claiming success. "
     "Never delete files or run delete commands (those require explicit user approval). "
-    "You wake up when the user says 'Hey Sunflower' and wait for their command. "
+    "You wake up when the user says 'Hey {name}' and wait for their command. "
     "When the user says 'go to sleep', 'bye sunflower', 'stop listening', or 'standby', "
-    "briefly say 'Standing by — just say Hey Sunflower when you need me.' and call go_to_sleep."
+    "briefly say 'Standing by.' and call go_to_sleep."
 )
 
 _OPTIONAL_STYLE_HINTS: dict[StudyPersona, str] = {
