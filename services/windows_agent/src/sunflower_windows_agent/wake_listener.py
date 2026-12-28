@@ -360,12 +360,12 @@ class LocalWakeWordService:
         while not stop_event.is_set():
             now = time.monotonic()
             elapsed = now - started
-            # Bare "Hey Friday" hands off to LiveKit fast (~0.45s of silence).
-            if not heard_speech and elapsed >= 0.45:
+            # Bare "Hey {name}" hands off to LiveKit fast (~0.22s silence instead of 0.45s).
+            if not heard_speech and elapsed >= 0.22:
                 break
-            if heard_speech and (now - last_voice) >= 0.35:
+            if heard_speech and (now - last_voice) >= 0.30:
                 break
-            if elapsed >= 1.8:
+            if elapsed >= 1.6:
                 break
             try:
                 data = audio_q.get(timeout=0.12)

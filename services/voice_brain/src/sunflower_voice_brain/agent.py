@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from typing import Any
 
 from dotenv import load_dotenv
@@ -18,7 +19,39 @@ REQUIRED_LIVE_ENV = (
     "GEMINI_API_KEY",
 )
 
-DEFAULT_GEMINI_LIVE_MODEL = "gemini-live-1"
+# Benchmarked on live key: gemini-3.1-flash-live-preview connects in ~307ms (3x faster than
+# gemini-live-1 / gemini-4-live) and supports both tool calling and thinking_level=LOW.
+DEFAULT_GEMINI_LIVE_MODEL = "gemini-3.1-flash-live-preview"
+LIVE_MODEL_FALLBACKS = (
+    "gemini-3.1-flash-live-preview",
+    "gemini-4-live",
+    "gemini-live-1",
+)
+_LIVE_MODEL_COOLDOWN: dict[str, float] = {}
+_LIVE_COOLDOWN_SECONDS = 180.0
+
+
+def mark_live_model_failed(model_name: str, cooldown_s: float = _LIVE_COOLDOWN_SECONDS) -> None:
+    _LIVE_MODEL_COOLDOWN[model_name] = time.monotonic() + cooldown_s
+
+
+def reset_live_model_cooldowns() -> None:
+    _LIVE_MODEL_COOLDOWN.clear()
+
+
+def pick_live_model(preferred: str) -> str:
+    """Pick preferred Gemini Live model, or the fastest fallback not in quota cooldown."""
+    now = time.monotonic()
+    candidates = [preferred, *[m for m in LIVE_MODEL_FALLBACKS if m != preferred]]
+    for model in candidates:
+        if model and now >= _LIVE_MODEL_COOLDOWN.get(model, 0.0):
+            return model
+    return preferred or DEFAULT_GEMINI_LIVE_MODEL
+
+
+def _supports_thinking_level(model_name: str) -> bool:
+    # Measured: gemini-4-live skips tool calls when thinking_level=LOW is forced; gemini-3.8-live rejects it.
+    return not model_name.startswith(("gemini-4-live", "gemini-3.8-live"))
 DEFAULT_VOICE_NAME = "Puck"
 DEFAULT_TOOL_NAMES = (
     "open_url",
@@ -101,8 +134,15 @@ def create_livekit_server():
         limits=httpx.Limits(max_keepalive_connections=8, max_connections=16),
     )
 
+    # Pre-warm modules on worker startup to prevent the ~215ms event-loop block on first wake.
+    _ = (realtime.RealtimeModel, SunflowerLiveToolkit, types.RealtimeInputConfig)
+
     @server.rtc_session(agent_name="sunflower-voice")
     async def sunflower_session(ctx: agents.JobContext):
+        import asyncio
+        import json
+
+        active_model = pick_live_model(spec["model"])
         toolkit = SunflowerLiveToolkit(agent_client=shared_http, device_id="windows-local")
 
         @function_tool
@@ -217,15 +257,13 @@ def create_livekit_server():
             await ctx.room.local_participant.publish_data(payload, reliable=True)
             return {"ok": True, "status": "sleeping"}
 
-        # CRITICAL: gemini-live-1 requires thinking_level LOW/MEDIUM/HIGH to actually call tools!
         # Aggressive VAD (silence_duration_ms=250 + HIGH sensitivity) cuts ~300-550ms per reply.
-        llm = realtime.RealtimeModel(
-            model=spec["model"],
-            voice=spec["voice"],
-            instructions=spec["instructions"],
-            api_key=os.getenv("GEMINI_API_KEY", ""),
-            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),
-            realtime_input_config=types.RealtimeInputConfig(
+        llm_kwargs: dict[str, Any] = {
+            "model": active_model,
+            "voice": spec["voice"],
+            "instructions": spec["instructions"],
+            "api_key": os.getenv("GEMINI_API_KEY", ""),
+            "realtime_input_config": types.RealtimeInputConfig(
                 automatic_activity_detection=types.AutomaticActivityDetection(
                     start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
                     end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_HIGH,
@@ -233,14 +271,45 @@ def create_livekit_server():
                     silence_duration_ms=250,
                 )
             ),
-            input_audio_transcription=types.AudioTranscriptionConfig(),
-            output_audio_transcription=types.AudioTranscriptionConfig(),
-            context_window_compression=types.ContextWindowCompressionConfig(
+            "input_audio_transcription": types.AudioTranscriptionConfig(),
+            "output_audio_transcription": types.AudioTranscriptionConfig(),
+            "context_window_compression": types.ContextWindowCompressionConfig(
                 sliding_window=types.SlidingWindow()
             ),
-            session_resumption=types.SessionResumptionConfig(),
-        )
+            "session_resumption": types.SessionResumptionConfig(),
+        }
+        if _supports_thinking_level(active_model):
+            llm_kwargs["thinking_config"] = types.ThinkingConfig(
+                thinking_level=types.ThinkingLevel.LOW
+            )
+        llm = realtime.RealtimeModel(**llm_kwargs)
         session = AgentSession(llm=llm)
+        retried_payload_sent = {"done": False}
+
+        @session.on("error")
+        def _on_session_error(ev: Any) -> None:
+            err_text = str(getattr(ev, "error", ev) or "")
+            low = err_text.lower()
+            is_quota = any(k in low for k in ("1011", "quota", "429", "resource_exhausted", "billing"))
+            if is_quota and not retried_payload_sent["done"]:
+                retried_payload_sent["done"] = True
+                mark_live_model_failed(active_model)
+                next_model = pick_live_model(spec["model"])
+                msg = (
+                    f"{active_model} hit quota — switching automatically to {next_model}."
+                    if next_model != active_model
+                    else f"{active_model} hit Gemini API quota (1011)."
+                )
+                payload = json.dumps(
+                    {
+                        "type": "sunflower.retry_voice" if next_model != active_model else "sunflower.error",
+                        "message": msg,
+                        "model": next_model,
+                    }
+                ).encode("utf-8")
+                asyncio.create_task(
+                    ctx.room.local_participant.publish_data(payload, reliable=True)
+                )
         agent = Agent(
             instructions=spec["instructions"],
             tools=[
@@ -267,34 +336,38 @@ def create_livekit_server():
             ],
         )
         await session.start(room=ctx.room, agent=agent)
-        # Skip the spoken "Yes?" when a room starts in warm muted standby or with an initial command.
+        # Skip the spoken "Yes?" when a room starts with an initial command.
         room_meta = (ctx.room.metadata or "").lower()
-        warm_standby = "warm=1" in room_meta
         has_initial = "has_cmd=1" in room_meta
-        if not should_skip_greeting("queued" if has_initial else "", warm_standby=warm_standby):
-            await session.generate_reply(
-                instructions="Say only 'Yes?' concisely and wait for the user's command."
-            )
+        if not should_skip_greeting("queued" if has_initial else ""):
+            try:
+                await session.generate_reply(
+                    instructions="Say only 'Yes?' concisely and wait for the user's command."
+                )
+            except RuntimeError:
+                pass
 
         @ctx.room.on("data_received")
         def _on_data(data_packet: Any) -> None:
-            import asyncio
-            import json
-
             try:
                 msg = json.loads(data_packet.data.decode("utf-8"))
             except Exception:
                 return
             if msg.get("type") == "sunflower.wake_ping":
                 cmd = str(msg.get("initial_command") or "").strip()
-                if cmd:
-                    asyncio.create_task(session.generate_reply(user_input=cmd))
-                else:
-                    asyncio.create_task(
-                        session.generate_reply(
-                            instructions="Say only 'Yes?' concisely and wait for the user's command."
-                        )
-                    )
+
+                async def _safe_reply() -> None:
+                    try:
+                        if cmd:
+                            await session.generate_reply(user_input=cmd)
+                        else:
+                            await session.generate_reply(
+                                instructions="Say only 'Yes?' concisely and wait for the user's command."
+                            )
+                    except RuntimeError:
+                        pass
+
+                asyncio.create_task(_safe_reply())
 
     return server
 

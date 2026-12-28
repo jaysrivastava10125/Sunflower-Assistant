@@ -12,6 +12,9 @@ from sunflower_protocol.safety import ApprovalService, KillSwitch, SafetyGate
 from sunflower_voice_brain.agent import (
     build_realtime_session_spec,
     check_live_env,
+    mark_live_model_failed,
+    pick_live_model,
+    reset_live_model_cooldowns,
     should_skip_greeting,
 )
 from sunflower_voice_brain.ingestion import ingest_material
@@ -195,3 +198,22 @@ def test_should_skip_greeting_when_initial_command_or_warm_standby():
     assert should_skip_greeting("  explain entropy  ") is True
     assert should_skip_greeting("", warm_standby=True) is True
     assert should_skip_greeting("", warm_standby=False) is False
+
+
+def test_live_model_failover_skips_quota_exhausted_model():
+    reset_live_model_cooldowns()
+    first = pick_live_model("gemini-live-1")
+    assert first == "gemini-live-1"
+    mark_live_model_failed("gemini-live-1")
+    fallback = pick_live_model("gemini-live-1")
+    assert fallback != "gemini-live-1"
+    assert fallback in ("gemini-3.1-flash-live-preview", "gemini-4-live")
+    reset_live_model_cooldowns()
+
+
+def test_ui_has_no_warm_link_button():
+    html = Path(
+        "services/control_api/src/sunflower_control_api/ui/index.html"
+    ).read_text(encoding="utf-8")
+    assert "warmLinkBtn" not in html
+    assert "Warm Link" not in html
