@@ -10,8 +10,8 @@ This is the single main roadmap for everything remaining after the core backend 
 
 | Phase | Name | Download Gate | Status |
 | :--- | :--- | :--- | :--- |
-| **Phase 1** | **Live Runtime Wiring & Sunflower Local Console** | **None (0 downloads)** — uses packages already on `D:\` | **Starting now** |
-| **Phase 2** | **Live Human-Like Voice & PDF Study Mode** | Gate #1 (`D:\`): `livekit-agents`, `google-genai`, `pymupdf` (~150–250 MB est.) + LiveKit Cloud & Gemini API keys | Waiting for Phase 1 + approval |
+| **Phase 1** | **Live Runtime Wiring & Sunflower Local Console** | **None (0 downloads)** — uses packages already on `D:\` | **Done (`631e459`)** |
+| **Phase 2** | **Live Human-Like Voice & PDF Study Mode** | Gate #1 (`D:\`): `livekit-agents`, `livekit-plugins-google`, `google-genai`, `pymupdf` — installed | **Code done — awaiting LiveKit Cloud & Gemini API keys** |
 | **Phase 3** | **Windows Remote Desktop & Full PC Automation** | Gate #2 (`D:\`): `mss`/`pillow`, `pywinauto`, `pystray`, optional `playwright` (~100–300 MB est.) | Pending |
 | **Phase 4** | **Cross-Platform App (Windows + Android) & Bidirectional Control** | Gate #3 (`D:\`): Flutter SDK + Android SDK / `adb` (~2.5–4.5 GB est.) | Pending |
 | **Phase 5** | **iOS Companion & 24/7 Cloud Deployment** | Mac/Xcode or cloud macOS CI (Codemagic / GitHub Actions) + VPS/Docker + `coturn` | Pending |

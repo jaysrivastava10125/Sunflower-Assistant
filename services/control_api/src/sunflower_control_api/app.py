@@ -97,6 +97,12 @@ class FlashcardCreateRequest(BaseModel):
     back: str = Field(min_length=1)
 
 
+class MaterialIngestRequest(BaseModel):
+    file_path: str = Field(min_length=1)
+    title: str | None = None
+    source_device: str = "windows"
+
+
 def _serialize_device(device: Device) -> dict:
     return {
         "id": device.id,
@@ -133,6 +139,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Sunflower Control API", version="0.1.0")
     app.state.settings = cfg
+    app.state.study_roots = [Path(r"D:\study")]
     event_bus = EventBus()
     app.state.event_bus = event_bus
     ui_html_path = Path(__file__).parent / "ui" / "index.html"
@@ -460,6 +467,52 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             lines.append("- (no turns recorded)")
 
         return {"session_id": session.id, "topic": session.topic, "markdown": "\n".join(lines) + "\n"}
+
+    @app.post("/study/materials/ingest")
+    def ingest_study_material(
+        req: MaterialIngestRequest,
+        _caller: Device = Depends(require_active_device),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        from sunflower_voice_brain.ingestion import ingest_material
+        from sunflower_windows_agent.sandbox import PathAccessDenied, resolve_safe_path
+
+        try:
+            safe_path = resolve_safe_path(req.file_path, list(app.state.study_roots))
+        except PathAccessDenied as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        if not safe_path.exists() or not safe_path.is_file():
+            raise HTTPException(status_code=404, detail=f"File not found: {safe_path}")
+        try:
+            chunks = ingest_material(safe_path)
+        except (ValueError, ImportError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        rows = StudyRepository(db).add_material_chunks(
+            title=req.title or safe_path.name,
+            file_path=str(safe_path),
+            chunks=chunks,
+            source_device=req.source_device,
+        )
+        return {"title": req.title or safe_path.name, "chunks_indexed": len(rows)}
+
+    @app.get("/study/materials/search")
+    def search_study_materials(
+        q: str,
+        limit: int = 5,
+        _caller: Device = Depends(require_active_device),
+        db: Session = Depends(get_db),
+    ) -> list[dict]:
+        rows = StudyRepository(db).search_materials(q, limit=limit)
+        return [
+            {
+                "id": r.id,
+                "title": r.title,
+                "file_path": r.file_path,
+                "chunk_text": r.chunk_text,
+            }
+            for r in rows
+        ]
 
     @app.post("/study/sessions/{session_id}/turns")
     def add_study_turn(

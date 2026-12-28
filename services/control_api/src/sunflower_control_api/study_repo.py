@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sunflower_control_api.orm import Concept, Flashcard, StudySession, StudyTurn
+from sunflower_control_api.orm import Concept, Flashcard, StudyMaterial, StudySession, StudyTurn
 from sunflower_protocol import StudyBeat, StudyPersona
 
 
@@ -225,3 +225,40 @@ class StudyRepository:
         self._db.commit()
         self._db.refresh(session)
         return session
+
+    def add_material_chunks(
+        self,
+        title: str,
+        file_path: str,
+        chunks: list[str],
+        source_device: str = "windows",
+    ) -> list[StudyMaterial]:
+        rows = [
+            StudyMaterial(
+                title=title.strip(),
+                source_device=source_device,
+                file_path=file_path,
+                chunk_text=chunk,
+            )
+            for chunk in chunks
+            if chunk.strip()
+        ]
+        self._db.add_all(rows)
+        self._db.commit()
+        for row in rows:
+            self._db.refresh(row)
+        return rows
+
+    def search_materials(self, query: str, limit: int = 5) -> list[StudyMaterial]:
+        terms = [t.lower() for t in query.split() if len(t) >= 2]
+        if not terms:
+            return []
+        all_rows = list(self._db.scalars(select(StudyMaterial)))
+        scored: list[tuple[int, StudyMaterial]] = []
+        for row in all_rows:
+            hay = f"{row.title} {row.chunk_text}".lower()
+            score = sum(hay.count(term) for term in terms)
+            if score > 0:
+                scored.append((score, row))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return [row for _, row in scored[: max(1, limit)]]

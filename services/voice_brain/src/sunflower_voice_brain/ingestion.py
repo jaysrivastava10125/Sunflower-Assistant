@@ -39,13 +39,13 @@ def ingest_material(path: Path, max_chars: int = 1200, overlap: int = 150) -> li
         return chunk_text(path.read_text(encoding="utf-8", errors="replace"), max_chars, overlap)
     if suffix == ".pdf":
         try:
-            import fitz  # type: ignore[import-not-found]
+            import pymupdf  # type: ignore[import-not-found]
         except ImportError as exc:
             raise ImportError(
                 "PDF ingestion requires the optional 'pdf' extra (pymupdf). "
                 "Install it onto D: drive when ready."
             ) from exc
-        doc = fitz.open(str(path))
+        doc = pymupdf.open(str(path))
         full_text = "\n\n".join(page.get_text("text") for page in doc)
         doc.close()
         return chunk_text(full_text, max_chars, overlap)

@@ -64,7 +64,9 @@ def main() -> None:
         daemon=True,
     )
     agent_thread.start()
-    uvicorn.run(create_app(), host="127.0.0.1", port=8000, log_level="info")
+    control_app = create_app()
+    control_app.state.study_roots = _parse_study_roots()
+    uvicorn.run(control_app, host="127.0.0.1", port=8000, log_level="info")
 
 
 if __name__ == "__main__":
