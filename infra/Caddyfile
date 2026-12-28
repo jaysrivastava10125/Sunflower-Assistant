@@ -1,0 +1,3 @@
+{$SUNFLOWER_DOMAIN:localhost} {
+    reverse_proxy control_api:8000
+}

@@ -13,8 +13,8 @@ This is the single main roadmap for everything remaining after the core backend 
 | **Phase 1** | **Live Runtime Wiring & Sunflower Local Console** | **None (0 downloads)** — uses packages already on `D:\` | **Done (`631e459`)** |
 | **Phase 2** | **Live Human-Like Voice & PDF Study Mode** | Gate #1 (`D:\`): `livekit-agents`, `livekit-plugins-google`, `google-genai`, `pymupdf` — installed | **Code done — awaiting LiveKit Cloud & Gemini API keys** |
 | **Phase 3** | **Windows Remote Desktop & Full PC Automation** | Gate #2 (`D:\`): `mss`, `pillow`, `pywinauto`, `pystray` — installed | **Done** (optional `playwright` deferred) |
-| **Phase 4** | **Cross-Platform App (Windows + Android) & Bidirectional Control** | Gate #3 (`D:\`): Flutter SDK + Android SDK / `adb` (~2.5–4.5 GB est.) | Pending |
-| **Phase 5** | **iOS Companion & 24/7 Cloud Deployment** | Mac/Xcode or cloud macOS CI (Codemagic / GitHub Actions) + VPS/Docker + `coturn` | Pending |
+| **Phase 4** | **Cross-Platform App (Windows + Android) & Bidirectional Control** | Gate #3 (`D:\`): Flutter SDK (installing to `D:\sunflower-tools\flutter`), Android SDK pending | **Code scaffolded — Flutter SDK setup in progress** |
+| **Phase 5** | **iOS Companion & 24/7 Cloud Deployment** | Mac/Xcode or GitHub Actions (`ios-build.yml`) + VPS/Docker + `coturn` | **Infra & Swift bridges scaffolded — awaiting Mac/CI + VPS** |
 
 ---
 

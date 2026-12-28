@@ -1,0 +1,26 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+COPY pyproject.toml .python-version ./
+COPY packages ./packages
+COPY services ./services
+COPY scripts ./scripts
+
+RUN pip install --no-cache-dir \
+    "pydantic>=2.7" \
+    "fastapi>=0.115" \
+    "uvicorn[standard]>=0.30" \
+    "sqlalchemy>=2.0" \
+    "pyjwt>=2.9" \
+    "cryptography>=43.0" \
+    "pydantic-settings>=2.5" \
+    "psycopg[binary]>=3.2" \
+    "livekit-agents>=1.0" \
+    "livekit-plugins-google>=1.0" \
+    "google-genai>=1.0" \
+    "pymupdf>=1.24"
+
+ENV PYTHONPATH=/app/packages/protocol/src:/app/services/control_api/src:/app/services/windows_agent/src:/app/services/voice_brain/src
+EXPOSE 8000
+
+CMD ["uvicorn", "--factory", "sunflower_control_api.app:create_app", "--host", "0.0.0.0", "--port", "8000"]
