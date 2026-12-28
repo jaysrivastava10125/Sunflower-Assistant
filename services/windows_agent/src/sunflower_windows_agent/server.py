@@ -20,6 +20,7 @@ from sunflower_windows_agent.remote_desktop import (
     MonitorRect,
     RemoteInputEvent,
     ScreenCapturer,
+    analyze_screen_with_gemini,
 )
 from sunflower_windows_agent.ui_automation import WindowsUIAutomation
 from sunflower_windows_agent.wake_listener import LocalWakeWordService
@@ -69,6 +70,17 @@ class WakeStartRequest(BaseModel):
     wake_name: str = "sunflower"
 
 
+class ScreenShareRequest(BaseModel):
+    enabled: bool
+
+
+class ScreenAnalyzeRequest(BaseModel):
+    question: str = "Describe what is on screen right now."
+    monitor_index: int = 1
+    max_width: int = 1280
+    quality: int = 75
+
+
 def _serialize_pending(entry: PendingApproval) -> dict[str, Any]:
     return {
         "request_id": entry.request_id,
@@ -91,6 +103,7 @@ def create_agent_app(
     input_injector: Any | None = None,
     ui_automation: Any | None = None,
     wake_service: Any | None = None,
+    vision_analyzer: Any | None = None,
     remote_control_enabled: bool = False,
 ) -> FastAPI:
     approval_queue = queue or PendingApprovalQueue()
@@ -98,7 +111,9 @@ def create_agent_app(
     injector = input_injector or InputInjector()
     uia = ui_automation or WindowsUIAutomation()
     waker = wake_service if wake_service is not None else LocalWakeWordService()
-    app = FastAPI(title="Sunflower Windows Agent", version="0.3.0")
+    analyzer = vision_analyzer or analyze_screen_with_gemini
+    share_state = {"enabled": False}
+    app = FastAPI(title="Sunflower Windows Agent", version="0.4.0")
 
     def _resolve_monitor(monitor_index: int) -> MonitorRect:
         monitors = capturer.list_monitors()
@@ -118,6 +133,7 @@ def create_agent_app(
             "kill_switch_reason": kill_switch.reason,
             "pending_approvals": len(approval_queue),
             "remote_control_enabled": remote_control_enabled,
+            "screen_share_enabled": share_state["enabled"],
         }
 
     @app.post("/agent/execute")
@@ -184,6 +200,40 @@ def create_agent_app(
     @app.get("/agent/screen/monitors")
     def list_monitors() -> list[dict[str, Any]]:
         return [asdict(m) for m in capturer.list_monitors()]
+
+    @app.get("/agent/screen/share")
+    def get_screen_share() -> dict[str, Any]:
+        return {"enabled": share_state["enabled"]}
+
+    @app.post("/agent/screen/share")
+    def set_screen_share(req: ScreenShareRequest) -> dict[str, Any]:
+        share_state["enabled"] = bool(req.enabled)
+        return {"enabled": share_state["enabled"]}
+
+    @app.post("/agent/screen/analyze")
+    def analyze_screen(req: ScreenAnalyzeRequest) -> dict[str, Any]:
+        if kill_switch.is_engaged:
+            raise HTTPException(status_code=423, detail="kill_switch_engaged")
+        if not share_state["enabled"]:
+            raise HTTPException(
+                status_code=403,
+                detail="screen_share_disabled",
+            )
+        monitor = _resolve_monitor(req.monitor_index)
+        jpeg = capturer.capture_jpeg(
+            monitor_index=monitor.index,
+            max_width=req.max_width,
+            quality=req.quality,
+        )
+        try:
+            result = analyzer(jpeg, req.question)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return {
+            "ok": True,
+            "monitor": monitor.index,
+            **result,
+        }
 
     @app.get("/agent/screen/frame")
     def get_screen_frame(monitor: int = 1, max_width: int = 1280, quality: int = 65) -> Response:

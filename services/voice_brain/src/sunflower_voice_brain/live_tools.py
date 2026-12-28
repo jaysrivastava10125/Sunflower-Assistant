@@ -93,3 +93,50 @@ class SunflowerLiveToolkit:
 
     async def set_clipboard(self, text: str) -> dict[str, Any]:
         return await self._call_agent("windows.set_clipboard", {"text": text})
+
+    async def read_screen(
+        self,
+        question: str = "Describe what is currently on screen, including key text, errors, open tabs, and clickable UI buttons with normalized (x, y) coordinates.",
+    ) -> dict[str, Any]:
+        response = await self._client.post(
+            "/agent/screen/analyze",
+            json={"question": question, "monitor_index": 1, "max_width": 1280, "quality": 75},
+        )
+        if response.status_code == 403:
+            return {
+                "ok": False,
+                "status": "screen_share_disabled",
+                "spoken_hint": "Screen sharing is off right now. Click Share Screen on the Sunflower console so I can see your screen.",
+            }
+        if response.status_code == 423:
+            return {
+                "ok": False,
+                "status": "kill_switch_engaged",
+                "spoken_hint": "The kill switch is engaged, so I cannot read the screen right now.",
+            }
+        body = response.json()
+        if response.status_code == 200 and body.get("ok"):
+            return body
+        return {"ok": False, "status": "failed", "error": body.get("detail", "vision_failed")}
+
+    async def click_screen(
+        self,
+        x: float,
+        y: float,
+        button: str = "left",
+        double: bool = False,
+    ) -> dict[str, Any]:
+        kind = "double_click" if double else ("right_click" if button == "right" else "click")
+        response = await self._client.post(
+            "/agent/remote/input",
+            json={
+                "kind": kind,
+                "x": max(0.0, min(1.0, float(x))),
+                "y": max(0.0, min(1.0, float(y))),
+                "button": button,
+            },
+        )
+        if response.status_code == 200:
+            return {"ok": True, "kind": kind, "x": x, "y": y}
+        body = response.json() if response.content else {}
+        return {"ok": False, "error": body.get("detail", f"http_{response.status_code}")}

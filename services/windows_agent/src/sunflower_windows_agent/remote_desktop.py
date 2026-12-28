@@ -198,3 +198,43 @@ class ScreenCapturer:
         buf = BytesIO()
         img.save(buf, format="JPEG", quality=max(20, min(95, int(quality))))
         return buf.getvalue()
+
+
+DEFAULT_VISION_MODEL = "gemini-3.5-flash-lite"
+
+
+def analyze_screen_with_gemini(
+    jpeg_bytes: bytes,
+    question: str,
+    model: str | None = None,
+) -> dict[str, Any]:
+    """Read a screenshot with Gemini Vision (~2s on gemini-3.5-flash-lite) including normalized coordinates."""
+    import os
+
+    from google import genai
+    from google.genai import types
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not configured")
+
+    chosen_model = (model or os.getenv("GEMINI_VISION_MODEL", DEFAULT_VISION_MODEL)).strip() or DEFAULT_VISION_MODEL
+    prompt = (
+        "Read this Windows screenshot carefully and answer concisely for a voice assistant.\n"
+        "Include: exact visible text/errors/active tab/app, and if the user wants to click or interact "
+        "with a button, link, or input box, give its normalized center coordinates (x, y) in range 0.00 to 1.00 "
+        "where (0.00, 0.00) is top-left and (1.00, 1.00) is bottom-right.\n\n"
+        f"Question: {question.strip() or 'Describe what is on screen right now.'}"
+    )
+    client = genai.Client(api_key=api_key)
+    response = client.models.generate_content(
+        model=chosen_model,
+        contents=[
+            types.Part.from_bytes(data=jpeg_bytes, mime_type="image/jpeg"),
+            prompt,
+        ],
+    )
+    return {
+        "model": chosen_model,
+        "analysis": (response.text or "").strip(),
+    }

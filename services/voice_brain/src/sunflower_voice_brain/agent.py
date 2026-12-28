@@ -29,6 +29,8 @@ DEFAULT_TOOL_NAMES = (
     "type_text",
     "run_shell",
     "list_windows",
+    "read_screen",
+    "click_screen",
     "list_study_files",
     "read_study_file",
     "get_clipboard",
@@ -128,6 +130,16 @@ def create_livekit_server():
             return await toolkit.list_windows()
 
         @function_tool
+        async def read_screen(question: str = "Describe what is currently on screen, key text, errors, and clickable targets with normalized (x, y) coordinates.") -> dict[str, Any]:
+            """Capture and read the user's shared Windows screen carefully using fast Gemini Vision (returns text and normalized 0..1 coordinates for click_screen)."""
+            return await toolkit.read_screen(question)
+
+        @function_tool
+        async def click_screen(x: float, y: float, button: str = "left", double: bool = False) -> dict[str, Any]:
+            """Click at normalized coordinates (x, y) between 0.0 and 1.0 on the user's Windows screen (get coordinates from read_screen first)."""
+            return await toolkit.click_screen(x=x, y=y, button=button, double=double)
+
+        @function_tool
         async def list_study_files(root: str = "") -> dict[str, Any]:
             """List files inside Sunflower's allowed Windows folders."""
             return await toolkit.list_study_files(root)
@@ -188,6 +200,8 @@ def create_livekit_server():
                 type_text,
                 run_shell,
                 list_windows,
+                read_screen,
+                click_screen,
                 list_study_files,
                 read_study_file,
                 get_clipboard,
