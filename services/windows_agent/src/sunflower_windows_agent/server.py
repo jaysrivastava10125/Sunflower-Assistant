@@ -22,6 +22,7 @@ from sunflower_windows_agent.remote_desktop import (
     ScreenCapturer,
 )
 from sunflower_windows_agent.ui_automation import WindowsUIAutomation
+from sunflower_windows_agent.wake_listener import LocalWakeWordService
 
 
 @dataclass
@@ -63,6 +64,10 @@ class KillRequest(BaseModel):
     reason: str = "emergency stop"
 
 
+class WakeStartRequest(BaseModel):
+    device_index: int | None = None
+
+
 def _serialize_pending(entry: PendingApproval) -> dict[str, Any]:
     return {
         "request_id": entry.request_id,
@@ -84,13 +89,15 @@ def create_agent_app(
     screen_capturer: Any | None = None,
     input_injector: Any | None = None,
     ui_automation: Any | None = None,
+    wake_service: Any | None = None,
     remote_control_enabled: bool = False,
 ) -> FastAPI:
     approval_queue = queue or PendingApprovalQueue()
     capturer = screen_capturer or ScreenCapturer()
     injector = input_injector or InputInjector()
     uia = ui_automation or WindowsUIAutomation()
-    app = FastAPI(title="Sunflower Windows Agent", version="0.2.0")
+    waker = wake_service if wake_service is not None else LocalWakeWordService()
+    app = FastAPI(title="Sunflower Windows Agent", version="0.3.0")
 
     def _resolve_monitor(monitor_index: int) -> MonitorRect:
         monitors = capturer.list_monitors()
@@ -226,5 +233,53 @@ def create_agent_app(
         if kill_switch.is_engaged:
             raise HTTPException(status_code=423, detail="kill_switch_engaged")
         return uia.list_windows()
+
+    @app.get("/agent/wake/devices")
+    def wake_devices() -> list[dict[str, Any]]:
+        return waker.list_devices() if hasattr(waker, "list_devices") else []
+
+    @app.get("/agent/wake/status")
+    def wake_status() -> dict[str, Any]:
+        return waker.status()
+
+    @app.post("/agent/wake/start")
+    def wake_start(req: WakeStartRequest | None = None) -> dict[str, Any]:
+        if kill_switch.is_engaged:
+            raise HTTPException(status_code=423, detail="kill_switch_engaged")
+        dev_idx = req.device_index if req is not None else None
+        try:
+            waker.start(device_index=dev_idx)
+        except TypeError:
+            waker.start()
+        return waker.status()
+
+    @app.post("/agent/wake/stop")
+    def wake_stop() -> dict[str, Any]:
+        waker.stop()
+        return waker.status()
+
+    @app.websocket("/agent/wake/ws")
+    async def wake_ws(websocket: WebSocket) -> None:
+        await websocket.accept()
+        last_seen = int(waker.status().get("last_wake_id", 0))
+        try:
+            while True:
+                st = waker.status()
+                await websocket.send_json({"type": "wake.status", **st})
+                cur_id = int(st.get("last_wake_id", 0))
+                if cur_id > last_seen:
+                    last_seen = cur_id
+                    await websocket.send_json(
+                        {
+                            "type": "wake.detected",
+                            "wake_id": cur_id,
+                            "phrase": st.get("last_phrase", "hey sunflower"),
+                        }
+                    )
+                await asyncio.sleep(0.15)
+        except WebSocketDisconnect:
+            return
+        except Exception:
+            return
 
     return app

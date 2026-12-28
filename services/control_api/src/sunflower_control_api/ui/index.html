@@ -147,9 +147,13 @@
         </div>
 
         <div class="row" style="justify-content:center;margin-top:10px;">
-          <div style="width:180px;text-align:left;">
+          <div style="width:150px;text-align:left;">
             <label>Room Name</label>
             <input id="voiceRoom" value="sunflower" />
+          </div>
+          <div style="width:270px;text-align:left;">
+            <label>Standby Microphone (Windows Offline)</label>
+            <select id="wakeMicSelect"><option value="">Loading mics...</option></select>
           </div>
           <button id="enableWakeBtn">Enable "Hey Sunflower"</button>
           <button id="testMicBtn" class="secondary">Test Mic Only</button>
@@ -158,7 +162,7 @@
           <button id="standbyBtn" class="secondary" disabled>Back to Standby</button>
           <button id="stopVoiceBtn" class="danger" disabled>Stop All</button>
         </div>
-        <div id="wakeStatus" class="muted" style="margin-top:6px;">Wake word off — click <strong>Enable "Hey Sunflower"</strong> once to go hands-free. Say <em>"go to sleep"</em> anytime to return to standby.</div>
+        <div id="wakeStatus" class="muted" style="margin-top:6px;">Wake word off — pick your microphone and click <strong>Enable "Hey Sunflower"</strong>. Runs offline on Windows (works in Brave, Chrome, Edge &amp; even minimized).</div>
 
         <div id="voiceAudioHost" style="margin-top:8px;"></div>
         <div id="voiceTranscript" class="list" style="width:100%;max-width:720px;text-align:left;margin-top:12px;">
@@ -576,10 +580,123 @@
     let micMuted = false;
     let wakeEnabled = false;
     let inLiveCall = false;
+    let wakeWs = null;
+    let wakeWaking = false;
+    let usingLocalVosk = false;
     let wakeRec = null;
     let wakeRestartTimer = null;
-    let wakeWaking = false;
     const WAKE_REGEX = /(?:^|\b)(?:hey|hi|ok|okay)\s*[,!]?\s*sun\s*flower\b[,!.:;\s]*|हे\s*सन\s*फ्लावर[,!.:;\s]*/i;
+
+    async function loadWakeMicrophones() {
+      const sel = $("wakeMicSelect");
+      if (!sel) return;
+      try {
+        const res = await fetch(`${aUrl()}/agent/wake/devices`);
+        const devs = await res.json();
+        sel.innerHTML = "";
+        const defOpt = document.createElement("option");
+        defOpt.value = "";
+        defOpt.textContent = "System Default Microphone";
+        sel.appendChild(defOpt);
+        let autoPicked = false;
+        devs.forEach((d) => {
+          const opt = document.createElement("option");
+          opt.value = String(d.index);
+          opt.textContent = `${d.name}${d.is_default ? " (default)" : ""}`;
+          // Prefer real headset or laptop mic over virtual Camo mic
+          if (!autoPicked && /headset|microphone array/i.test(d.name)) {
+            opt.selected = true;
+            autoPicked = true;
+          }
+          sel.appendChild(opt);
+        });
+      } catch {
+        sel.innerHTML = '<option value="">Windows agent offline</option>';
+      }
+    }
+    loadWakeMicrophones();
+
+    function applyMeterVisual(pct) {
+      $("micBar").style.width = `${pct}%`;
+      $("micPct").textContent = `${pct}%`;
+      const scale = 1 + (pct / 100) * 0.22;
+      $("voiceOrb").style.transform = `scale(${scale.toFixed(3)})`;
+      $("voiceOrb").style.boxShadow = `0 0 ${28 + pct * 0.55}px rgba(245,179,1,${(0.45 + pct / 200).toFixed(2)})`;
+    }
+
+    function stopWakeWs() {
+      if (wakeWs) {
+        const old = wakeWs;
+        wakeWs = null;
+        try { old.close(); } catch {}
+      }
+    }
+
+    function selectedWakeDeviceIndex() {
+      const val = $("wakeMicSelect").value;
+      return val === "" ? null : Number(val);
+    }
+
+    async function stopLocalVoskWake() {
+      stopWakeWs();
+      try {
+        await fetch(`${aUrl()}/agent/wake/stop`, { method: "POST" });
+      } catch {}
+    }
+
+    async function startLocalVoskWake() {
+      stopWakeRecognition();
+      stopWakeWs();
+      const stRes = await fetch(`${aUrl()}/agent/wake/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device_index: selectedWakeDeviceIndex() }),
+      });
+      const st = await stRes.json();
+      if (!stRes.ok || !st.model_ready) {
+        usingLocalVosk = false;
+        return false;
+      }
+      usingLocalVosk = true;
+      $("wakeStatus").textContent = `Offline Windows standby active (${st.device_name || "mic"}) — say "Hey Sunflower"!`;
+      $("voiceState").textContent = 'Waiting quietly — say "Hey Sunflower" anytime.';
+      $("voiceOrb").style.opacity = "0.78";
+
+      const wsUrl = aUrl().replace(/^http/, "ws") + "/agent/wake/ws";
+      wakeWs = new WebSocket(wsUrl);
+      wakeWs.onmessage = async (ev) => {
+        if (!wakeEnabled || inLiveCall || wakeWaking) return;
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "wake.status") {
+          applyMeterVisual(msg.mic_level || 0);
+          if (msg.error) {
+            $("wakeStatus").textContent = `Wake mic error: ${msg.error}`;
+          } else if (msg.running) {
+            const dev = msg.device_name ? ` on ${msg.device_name}` : "";
+            const heard = msg.last_heard ? ` — heard: "${msg.last_heard}"` : "";
+            $("wakeStatus").textContent = `Offline standby listening${dev}${heard}`;
+          }
+        } else if (msg.type === "wake.detected") {
+          wakeWaking = true;
+          stopWakeWs();
+          applyMeterVisual(0);
+          playWakeChime();
+          $("voiceState").textContent = "Heard 'Hey Sunflower' — waking up and waiting for your command...";
+          $("wakeStatus").textContent = "Active — listening for your command (say 'go to sleep' to return to standby).";
+          addVoiceLine("Wake", `Detected offline: "${msg.phrase || "hey sunflower"}"`);
+          await new Promise((r) => setTimeout(r, 150));
+          try {
+            await connectLiveVoice("");
+          } catch (err) {
+            $("voiceState").textContent = `Voice error: ${err.message}`;
+            addVoiceLine("Error", err.message);
+          } finally {
+            wakeWaking = false;
+          }
+        }
+      };
+      return true;
+    }
 
     function playWakeChime() {
       try {
@@ -701,8 +818,12 @@
       $("standbyBtn").disabled = true;
       if (wakeEnabled) {
         $("stopVoiceBtn").disabled = false;
-        setTimeout(() => startWakeRecognition(), 400);
+        setTimeout(async () => {
+          const ok = await startLocalVoskWake().catch(() => false);
+          if (!ok) startWakeRecognition();
+        }, 400);
       } else {
+        await stopLocalVoskWake();
         $("stopVoiceBtn").disabled = true;
         $("voiceState").textContent = "Stopped.";
         $("voiceOrb").style.opacity = "1";
@@ -717,6 +838,7 @@
         throw new Error("Local livekit-client bundle did not load.");
       }
       stopWakeRecognition();
+      await stopLocalVoskWake();
       inLiveCall = true;
       $("voiceOrb").style.opacity = "1";
       const roomName = ($("voiceRoom").value.trim() || "sunflower") + "-" + Math.random().toString(36).slice(2, 7);
@@ -862,7 +984,20 @@
       wakeEnabled = true;
       $("stopVoiceBtn").disabled = false;
       $("enableWakeBtn").textContent = 'Listening for "Hey Sunflower"';
+      try {
+        const ok = await startLocalVoskWake();
+        if (ok) {
+          addVoiceLine("Wake", "Offline Windows Vosk standby started — say 'Hey Sunflower' anytime!");
+          return;
+        }
+      } catch {}
       startWakeRecognition();
+    });
+
+    $("wakeMicSelect").addEventListener("change", async () => {
+      if (wakeEnabled && !inLiveCall && usingLocalVosk) {
+        await startLocalVoskWake();
+      }
     });
 
     $("startVoiceBtn").addEventListener("click", async () => {
@@ -891,6 +1026,7 @@
     $("stopVoiceBtn").addEventListener("click", async () => {
       wakeEnabled = false;
       stopWakeRecognition();
+      await stopLocalVoskWake();
       $("enableWakeBtn").textContent = 'Enable "Hey Sunflower"';
       $("wakeStatus").textContent = 'Wake word off — click Enable "Hey Sunflower" to go hands-free.';
       await returnToStandby();
