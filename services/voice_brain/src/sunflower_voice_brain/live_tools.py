@@ -100,7 +100,7 @@ class SunflowerLiveToolkit:
     ) -> dict[str, Any]:
         response = await self._client.post(
             "/agent/screen/analyze",
-            json={"question": question, "monitor_index": 1, "max_width": 1280, "quality": 75},
+            json={"question": question, "monitor_index": 1, "max_width": 960, "quality": 60},
         )
         if response.status_code == 403:
             return {

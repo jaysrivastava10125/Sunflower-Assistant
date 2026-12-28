@@ -647,6 +647,11 @@
         <div class="meter-bg"><div id="micBar"></div></div>
       </div>
 
+      <div style="width:100%;max-width:560px;display:flex;gap:8px;">
+        <input id="quickCmdInput" placeholder='Instant command (&lt;50ms): e.g. "open youtube in brave", "volume up", "new tab"' style="flex:1;" />
+        <button id="quickCmdBtn" class="secondary">Run</button>
+      </div>
+
       <div class="row">
         <button id="shareScreenBtn" class="secondary">Share Screen: OFF</button>
         <button id="startVoiceBtn" class="secondary">Talk Now</button>
@@ -752,6 +757,10 @@
     let phaseAngle = 0;
 
     function drawReactorBars() {
+      if (document.hidden) {
+        setTimeout(() => requestAnimationFrame(drawReactorBars), 250);
+        return;
+      }
       const w = reactorCanvas.width;
       const h = reactorCanvas.height;
       const cx = w / 2;
@@ -1303,8 +1312,8 @@
 
     function startHeroScreenStream() {
       stopHeroScreenStream();
-      if (!screenShareOn || killEngaged) return;
-      heroScreenWs = new WebSocket(`${AGENT_URL.replace(/^http/, "ws")}/agent/screen/ws?monitor=1&fps=2&max_width=800`);
+      if (!screenShareOn || killEngaged || document.hidden) return;
+      heroScreenWs = new WebSocket(`${AGENT_URL.replace(/^http/, "ws")}/agent/screen/ws?monitor=1&fps=1&max_width=640`);
       heroScreenWs.binaryType = "blob";
       heroScreenWs.onmessage = (ev) => {
         const prev = $("heroScreenImg").dataset.blobUrl;
@@ -1431,13 +1440,54 @@
       $("exportedMd").textContent = b.markdown || JSON.stringify(b, null, 2);
     });
 
+    async function runQuickCommand() {
+      const text = $("quickCmdInput").value.trim();
+      if (!text) return;
+      $("quickCmdInput").value = "";
+      try {
+        const t0 = performance.now();
+        const r = await fetch(`${AGENT_URL}/agent/fast-command`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        const body = await r.json();
+        if (body.matched) {
+          const ms = Math.round(performance.now() - t0);
+          addFeed("Instant", `${text} (${ms} ms)`);
+          return;
+        }
+        if (lkRoom && inLiveCall) {
+          await lkRoom.localParticipant.sendText(text, { topic: "lk.chat" });
+          addFeed("You", text);
+        } else {
+          addFeed("Info", `"${text}" needs live AI — say "${displayWakePhrase()}" or click Talk Now.`);
+        }
+      } catch (err) {
+        addFeed("Error", err.message);
+      }
+    }
+    $("quickCmdBtn").addEventListener("click", runQuickCommand);
+    $("quickCmdInput").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") runQuickCommand();
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        stopHeroScreenStream();
+      } else {
+        pollAgent();
+        if (screenShareOn && !killEngaged) startHeroScreenStream();
+      }
+    });
+
     async function bootSunflower() {
       try {
         await ensureLocalPaired();
         connectEventWs();
         await loadMicrophones();
         await pollAgent();
-        setInterval(pollAgent, 3000);
+        setInterval(() => { if (!document.hidden) pollAgent(); }, 8000);
         loadDevices();
         loadCards();
         await setScreenShare(screenShareOn);

@@ -177,7 +177,7 @@ class ScreenCapturer:
             sct.close()
 
     def capture_jpeg(
-        self, monitor_index: int = 1, max_width: int = 1280, quality: int = 65
+        self, monitor_index: int = 1, max_width: int = 960, quality: int = 60
     ) -> bytes:
         from PIL import Image
 
@@ -193,14 +193,29 @@ class ScreenCapturer:
         clamped_w = max(160, min(1920, int(max_width)))
         if img.width > clamped_w:
             ratio = clamped_w / float(img.width)
-            img = img.resize((clamped_w, max(1, round(img.height * ratio))), Image.Resampling.LANCZOS)
+            img = img.resize(
+                (clamped_w, max(1, round(img.height * ratio))),
+                Image.Resampling.BILINEAR,
+            )
 
         buf = BytesIO()
-        img.save(buf, format="JPEG", quality=max(20, min(95, int(quality))))
+        img.save(buf, format="JPEG", quality=max(20, min(95, int(quality))), optimize=False)
         return buf.getvalue()
 
 
 DEFAULT_VISION_MODEL = "gemini-3.5-flash-lite"
+_VISION_CLIENT_CACHE: dict[str, Any] = {}
+
+
+def _get_vision_client(api_key: str) -> Any:
+    """Reuse a single genai.Client per API key to avoid cold TLS handshakes per call."""
+    client = _VISION_CLIENT_CACHE.get(api_key)
+    if client is None:
+        from google import genai
+
+        client = genai.Client(api_key=api_key)
+        _VISION_CLIENT_CACHE[api_key] = client
+    return client
 
 
 def analyze_screen_with_gemini(
@@ -208,10 +223,9 @@ def analyze_screen_with_gemini(
     question: str,
     model: str | None = None,
 ) -> dict[str, Any]:
-    """Read a screenshot with Gemini Vision (~2s on gemini-3.5-flash-lite) including normalized coordinates."""
+    """Read a screenshot with Gemini Vision using a pooled client for minimum latency."""
     import os
 
-    from google import genai
     from google.genai import types
 
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -226,7 +240,7 @@ def analyze_screen_with_gemini(
         "where (0.00, 0.00) is top-left and (1.00, 1.00) is bottom-right.\n\n"
         f"Question: {question.strip() or 'Describe what is on screen right now.'}"
     )
-    client = genai.Client(api_key=api_key)
+    client = _get_vision_client(api_key)
     response = client.models.generate_content(
         model=chosen_model,
         contents=[

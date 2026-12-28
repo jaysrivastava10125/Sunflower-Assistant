@@ -77,8 +77,13 @@ class ScreenShareRequest(BaseModel):
 class ScreenAnalyzeRequest(BaseModel):
     question: str = "Describe what is on screen right now."
     monitor_index: int = 1
-    max_width: int = 1280
-    quality: int = 75
+    max_width: int = 960
+    quality: int = 60
+
+
+class FastCommandRequest(BaseModel):
+    text: str
+    device_id: str = "windows-local"
 
 
 def _serialize_pending(entry: PendingApproval) -> dict[str, Any]:
@@ -235,8 +240,32 @@ def create_agent_app(
             **result,
         }
 
+    @app.post("/agent/fast-command")
+    def execute_fast_command(req: FastCommandRequest) -> dict[str, Any]:
+        if kill_switch.is_engaged:
+            raise HTTPException(status_code=423, detail="kill_switch_engaged")
+        from sunflower_voice_brain.fast_commands import match_fast_command
+
+        matched = match_fast_command(req.text)
+        if matched is None:
+            return {"matched": False}
+        tool_name, args = matched
+        call = ToolCallEnvelope(
+            call_id=f"fast-{uuid.uuid4().hex[:8]}",
+            device_id=req.device_id,
+            tool_name=tool_name,
+            args=args,
+            requested_at=datetime.now(UTC),
+        )
+        result = dispatcher.dispatch(call)
+        return {
+            "matched": True,
+            "tool_name": tool_name,
+            "result": result.model_dump(mode="json"),
+        }
+
     @app.get("/agent/screen/frame")
-    def get_screen_frame(monitor: int = 1, max_width: int = 1280, quality: int = 65) -> Response:
+    def get_screen_frame(monitor: int = 1, max_width: int = 960, quality: int = 60) -> Response:
         if kill_switch.is_engaged:
             raise HTTPException(status_code=423, detail="kill_switch_engaged")
         jpeg = capturer.capture_jpeg(monitor_index=monitor, max_width=max_width, quality=quality)
@@ -244,7 +273,7 @@ def create_agent_app(
 
     @app.websocket("/agent/screen/ws")
     async def stream_screen(
-        websocket: WebSocket, monitor: int = 1, fps: float = 4.0, max_width: int = 1024
+        websocket: WebSocket, monitor: int = 1, fps: float = 1.0, max_width: int = 640
     ) -> None:
         await websocket.accept()
         delay = 1.0 / max(0.5, min(15.0, fps))

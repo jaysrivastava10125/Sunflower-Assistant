@@ -82,12 +82,17 @@ def create_livekit_server():
 
     agent_url = os.getenv("SUNFLOWER_WINDOWS_AGENT_URL", "http://127.0.0.1:8001")
     spec = build_realtime_session_spec()
-    server = AgentServer()
+    # Keep 1 pre-warmed idle worker ready so waking up skips the ~2.3s cold-start delay.
+    server = AgentServer(num_idle_processes=1, log_level="INFO")
+    shared_http = httpx.AsyncClient(
+        base_url=agent_url,
+        timeout=30.0,
+        limits=httpx.Limits(max_keepalive_connections=8, max_connections=16),
+    )
 
     @server.rtc_session(agent_name="sunflower-voice")
     async def sunflower_session(ctx: agents.JobContext):
-        client = httpx.AsyncClient(base_url=agent_url, timeout=30.0)
-        toolkit = SunflowerLiveToolkit(agent_client=client, device_id="windows-local")
+        toolkit = SunflowerLiveToolkit(agent_client=shared_http, device_id="windows-local")
 
         @function_tool
         async def open_url(url: str, browser: str = "") -> dict[str, Any]:
