@@ -1,6 +1,6 @@
 # Sunflower — Master Framework, Tools & Building Plan
 
-**Sunflower** is a personal, human-like cross-platform voice AI assistant, **1–2 hour interactive study partner**, and **internet-based remote device controller** compatible with **Windows, Android, and iOS**.
+**Sunflower** is **one unified, human-like cross-platform voice AI assistant** — no separate modes or persona switches. Talk freely like a friend/tutor for 1–2 hour conversations, ask/tell/learn like Jarvis in Iron Man, **and** tell Sunflower to control your devices directly by voice (open tabs, search the web, launch apps, press shortcuts, type text, check windows, read files, and remote-access devices over the internet).
 
 > **Hard Scope Rules (Verified Before Design)**
 > - **Connectivity:** Devices communicate **over the internet** (cellular data, home broadband, WebRTC STUN/TURN relay) — **no USB cable, no Bluetooth, no same-Wi-Fi requirement**. Each device still needs its own internet access.
@@ -8,7 +8,7 @@
 >   - **Phone → Windows PC:** Full remote screen view, mouse/keyboard control, file access, study screen sharing, and AI task automation.
 >   - **Windows PC ↔ Android:** Full bidirectional remote screen view, touch/swipe/text injection, and AI task automation.
 >   - **Windows PC → iPhone (iOS):** View-only screen broadcast (`ReplayKit`, manual tap to start) plus file/clipboard/flashcard sync and triggering **App Intents / Apple Shortcuts**. Third-party apps cannot inject OS-wide touches into other iOS apps over the internet.
-> - **Human-Like Study Sessions:** Designed specifically for **continuous 1–2 hour natural voice conversations** ("ask, tell, and learn" like Jarvis in Iron Man) with seamless reconnection, barge-in interruptions, rolling memory, and live cross-device notes/quizzes.
+> - **Unified Single Mode:** One seamless Sunflower conversation handles free chat, 1–2 hour learning sessions, **and** instant PC voice control (no separate Assistant/Study/Persona mode switching). Everyday voice actions (`open_url`, `search_web`, `open_allowed_app`, `press_hotkey`, `type_text`, `list_windows`, `clipboard`, `read_text_file`) execute immediately; destructive actions (`delete_file`, `run_shell`) still require explicit approval, and the **Kill Switch** always halts everything instantly.
 
 See also: [02-sunflower-flowcharts.md](./02-sunflower-flowcharts.md) and [03-sunflower-study-mode-design.md](./03-sunflower-study-mode-design.md).
 

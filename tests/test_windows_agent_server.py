@@ -73,40 +73,26 @@ def test_agent_status_and_safe_tool_execution(tmp_path: Path):
     assert traversal.json()["result"]["ok"] is False
 
 
-def test_sensitive_and_destructive_queue_approve_and_deny(tmp_path: Path):
+def test_safe_app_executes_directly_and_destructive_queues_for_approval(tmp_path: Path):
     client, _, note, launched = make_agent_client(tmp_path)
 
-    # Queue sensitive app launch
-    q1 = client.post(
+    # Everyday voice control executes immediately
+    direct = client.post(
         "/agent/execute",
         json={
-            "call_id": "sens-1",
+            "call_id": "app-1",
             "device_id": "win-1",
             "tool_name": "windows.open_allowed_app",
             "args": {"app_name": "vscode"},
             "requested_at": datetime.now(UTC).isoformat(),
         },
     )
-    assert q1.status_code == 202
-    req_id_1 = q1.json()["request_id"]
-    assert q1.json()["status"] == "pending_approval"
-    assert launched == []
-
-    pending = client.get("/agent/approvals").json()
-    assert len(pending) == 1
-    assert pending[0]["request_id"] == req_id_1
-
-    # Approve executes immediately with single-use token
-    approved = client.post(f"/agent/approvals/{req_id_1}/approve")
-    assert approved.status_code == 200
-    assert approved.json()["result"]["ok"] is True
+    assert direct.status_code == 200
+    assert direct.json()["status"] == "executed"
     assert launched == ["code"]
 
-    # Approving again fails with 404 (already consumed)
-    assert client.post(f"/agent/approvals/{req_id_1}/approve").status_code == 404
-
-    # Queue destructive delete and deny it
-    q2 = client.post(
+    # Destructive delete still queues for explicit approval
+    q1 = client.post(
         "/agent/execute",
         json={
             "call_id": "dest-1",
@@ -116,11 +102,40 @@ def test_sensitive_and_destructive_queue_approve_and_deny(tmp_path: Path):
             "requested_at": datetime.now(UTC).isoformat(),
         },
     )
-    req_id_2 = q2.json()["request_id"]
-    denied = client.post(f"/agent/approvals/{req_id_2}/deny")
+    assert q1.status_code == 202
+    req_id_1 = q1.json()["request_id"]
+    assert q1.json()["status"] == "pending_approval"
+    assert note.exists()
+
+    pending = client.get("/agent/approvals").json()
+    assert len(pending) == 1
+    assert pending[0]["request_id"] == req_id_1
+
+    # Deny preserves file
+    denied = client.post(f"/agent/approvals/{req_id_1}/deny")
     assert denied.status_code == 200
     assert denied.json()["status"] == "denied"
     assert note.exists()
+
+    # Approving again fails with 404 (already consumed)
+    assert client.post(f"/agent/approvals/{req_id_1}/approve").status_code == 404
+
+    # Queue another destructive delete and approve it
+    q2 = client.post(
+        "/agent/execute",
+        json={
+            "call_id": "dest-2",
+            "device_id": "win-1",
+            "tool_name": "windows.delete_file",
+            "args": {"path": str(note)},
+            "requested_at": datetime.now(UTC).isoformat(),
+        },
+    )
+    req_id_2 = q2.json()["request_id"]
+    approved = client.post(f"/agent/approvals/{req_id_2}/approve")
+    assert approved.status_code == 200
+    assert approved.json()["result"]["ok"] is True
+    assert not note.exists()
 
 
 def test_kill_switch_endpoints_block_and_reset(tmp_path: Path):

@@ -122,10 +122,10 @@
 
   <main>
     <div class="tabs">
-      <button class="tab active" data-tab="voice">Live Voice</button>
+      <button class="tab active" data-tab="voice">Sunflower</button>
       <button class="tab" data-tab="devices">Devices &amp; Pairing</button>
-      <button class="tab" data-tab="study">Study Mode</button>
-      <button class="tab" data-tab="pc">PC Tasks &amp; Approvals</button>
+      <button class="tab" data-tab="study">Notes &amp; Flashcards</button>
+      <button class="tab" data-tab="pc">PC Controls &amp; Safety</button>
       <button class="tab" data-tab="remote">Remote Screen</button>
       <button class="tab" data-tab="roadmap">Phase Status</button>
     </div>
@@ -133,8 +133,8 @@
     <section id="voice" class="panel active">
       <div class="card wide" style="align-items:center;text-align:center;padding:28px 20px;">
         <div id="voiceOrb" style="width:128px;height:128px;border-radius:50%;background:radial-gradient(circle at 35% 30%, #ffe699, #f5b301 55%, #8f5c00 100%);box-shadow:0 0 32px rgba(245,179,1,0.55);transition:transform 0.08s ease, box-shadow 0.12s ease;margin-bottom:10px;"></div>
-        <h2 style="font-size:20px;">Talk to Sunflower</h2>
-        <div id="voiceState" class="muted">Idle — click "Test Mic Only" to verify mic capture, or pair &amp; click "Start Live Voice".</div>
+        <h2 style="font-size:20px;">Sunflower — One Voice, Every Task</h2>
+        <div id="voiceState" class="muted">Talk freely, study for hours, or tell Sunflower to open tabs, search, open apps, press shortcuts, type, or control your PC.</div>
 
         <div style="width:100%;max-width:460px;margin-top:8px;">
           <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px;">
@@ -203,23 +203,15 @@
 
     <section id="study" class="panel">
       <div class="card">
-        <h2>Start 1–2 Hour Study Session</h2>
+        <h2>Save a Long Conversation / Study Session</h2>
         <div><label>Topic</label><input id="studyTopic" placeholder="e.g. Operating Systems — Virtual Memory" /></div>
         <div class="row">
-          <div style="flex:1">
-            <label>Persona</label>
-            <select id="studyPersona">
-              <option value="classic">classic (Jarvis-like)</option>
-              <option value="mentor">mentor (Warm Tutor)</option>
-              <option value="drill">drill (Rapid Coach)</option>
-            </select>
-          </div>
-          <div style="width:120px">
-            <label>Minutes</label>
+          <div style="width:160px">
+            <label>Target Minutes</label>
             <input id="studyMinutes" type="number" value="90" min="5" max="240" />
           </div>
         </div>
-        <button id="startStudyBtn">Start Study Session</button>
+        <button id="startStudyBtn">Start Session Log</button>
         <div class="muted" id="activeSessionLabel">No active session.</div>
       </div>
 
@@ -267,10 +259,17 @@
         <div>
           <label>Tool Name</label>
           <select id="toolName">
-            <option value="windows.get_system_info">windows.get_system_info (safe)</option>
-            <option value="windows.get_clipboard">windows.get_clipboard (safe)</option>
-            <option value="windows.open_allowed_app">windows.open_allowed_app (sensitive)</option>
-            <option value="windows.set_clipboard">windows.set_clipboard (sensitive)</option>
+            <option value="windows.open_url">windows.open_url (instant)</option>
+            <option value="windows.search_web">windows.search_web (instant)</option>
+            <option value="windows.open_allowed_app">windows.open_allowed_app (instant)</option>
+            <option value="windows.press_hotkey">windows.press_hotkey (instant)</option>
+            <option value="windows.type_text">windows.type_text (instant)</option>
+            <option value="windows.get_system_info">windows.get_system_info (instant)</option>
+            <option value="windows.list_windows">windows.list_windows (instant)</option>
+            <option value="windows.get_clipboard">windows.get_clipboard (instant)</option>
+            <option value="windows.set_clipboard">windows.set_clipboard (instant)</option>
+            <option value="windows.delete_file">windows.delete_file (approval required)</option>
+            <option value="windows.run_shell">windows.run_shell (approval required)</option>
           </select>
         </div>
         <div><label>Args (JSON)</label><input id="toolArgs" value='{}' /></div>
@@ -417,8 +416,8 @@
       const res = await fetch("/study/sessions", {
         method: "POST", headers: headers(),
         body: JSON.stringify({
-          topic: $("studyTopic").value.trim() || "General Study",
-          persona: $("studyPersona").value,
+          topic: $("studyTopic").value.trim() || "Sunflower Session",
+          persona: "classic",
           planned_minutes: Number($("studyMinutes").value) || 90,
         }),
       });

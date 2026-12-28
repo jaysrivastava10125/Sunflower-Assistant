@@ -1,6 +1,8 @@
-# Sunflower — Human-Like Study Mode Design (1–2 Hour Sessions)
+# Sunflower — Human-Like Conversation & Learning Design (1–2 Hour Sessions)
 
-This document details how **Sunflower** behaves like a natural human tutor and Iron-Man-style companion during long **1–2 hour interactive voice study sessions** ("ask, tell, and learn"), synced across your Windows PC, Android phone, and iPhone.
+> **Unified Mode Update:** Separate "Assistant Mode", "Study Mode", and persona dropdowns (`classic`/`mentor`/`drill`) have been merged into **one single Sunflower voice experience**. Talk freely, learn naturally for 1–2 hours, and ask Sunflower to run everyday Windows tasks (`open_url`, `search_web`, `open_app`, `press_hotkey`, `type_text`, `list_windows`, `read_study_file`) right inside the same conversation without switching modes.
+
+This document details how **Sunflower** keeps long **1–2 hour interactive voice sessions** natural, continuous, and connected to your notes/flashcards across Windows, Android, and iOS.
 
 See companion docs: [01-sunflower-master-plan.md](./01-sunflower-master-plan.md) and [02-sunflower-flowcharts.md](./02-sunflower-flowcharts.md).
 

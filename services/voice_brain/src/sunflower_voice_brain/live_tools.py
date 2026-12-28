@@ -9,7 +9,7 @@ import httpx
 
 
 class SunflowerLiveToolkit:
-    """Executes safe Windows/study tools immediately and queues risky ones for approval."""
+    """Executes everyday Windows voice commands immediately and gates destructive ones."""
 
     def __init__(
         self,
@@ -53,6 +53,27 @@ class SunflowerLiveToolkit:
             "error": result.get("error", "execution_failed"),
         }
 
+    async def get_system_info(self) -> dict[str, Any]:
+        return await self._call_agent("windows.get_system_info", {})
+
+    async def list_windows(self) -> dict[str, Any]:
+        return await self._call_agent("windows.list_windows", {})
+
+    async def open_url(self, url: str) -> dict[str, Any]:
+        return await self._call_agent("windows.open_url", {"url": url})
+
+    async def search_web(self, query: str) -> dict[str, Any]:
+        return await self._call_agent("windows.search_web", {"query": query})
+
+    async def open_app(self, app_name: str) -> dict[str, Any]:
+        return await self._call_agent("windows.open_allowed_app", {"app_name": app_name})
+
+    async def press_hotkey(self, name: str) -> dict[str, Any]:
+        return await self._call_agent("windows.press_hotkey", {"name": name})
+
+    async def type_text(self, text: str) -> dict[str, Any]:
+        return await self._call_agent("windows.type_text", {"text": text})
+
     async def list_study_files(self, root: str = "") -> dict[str, Any]:
         return await self._call_agent("windows.list_study_files", {"root": root})
 
@@ -66,6 +87,3 @@ class SunflowerLiveToolkit:
 
     async def set_clipboard(self, text: str) -> dict[str, Any]:
         return await self._call_agent("windows.set_clipboard", {"text": text})
-
-    async def open_app(self, app_name: str) -> dict[str, Any]:
-        return await self._call_agent("windows.open_allowed_app", {"app_name": app_name})

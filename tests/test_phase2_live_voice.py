@@ -67,7 +67,11 @@ async def test_live_toolkit_bridges_safe_and_approval_queued_calls(tmp_path: Pat
         assert safe_out["ok"] is True
         assert "2x" in safe_out["content"]
 
-        queued = await toolkit.open_app("notepad")
+        opened = await toolkit.open_app("notepad")
+        assert opened["ok"] is True
+        assert opened["status"] == "executed"
+
+        queued = await toolkit._call_agent("windows.delete_file", {"path": str(note)})
         assert queued["status"] == "pending_approval"
         assert "approval" in queued["spoken_hint"].lower()
 
@@ -86,6 +90,10 @@ def test_build_realtime_session_spec_configures_gemini_live_continuity(monkeypat
     assert spec["enable_barge_in"] is True
     assert spec["live_config"]["contextWindowCompression"] == {"slidingWindow": {}}
     assert "sessionResumption" in spec["live_config"]
+    assert "open_url" in spec["tool_names"]
+    assert "search_web" in spec["tool_names"]
+    assert "press_hotkey" in spec["tool_names"]
+    assert "type_text" in spec["tool_names"]
     assert "read_study_file" in spec["tool_names"]
     assert "open_app" in spec["tool_names"]
 

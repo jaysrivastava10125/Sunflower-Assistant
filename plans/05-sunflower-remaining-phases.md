@@ -2,7 +2,8 @@
 
 This is the single main roadmap for everything remaining after the core backend foundation (`packages/protocol`, `services/control_api`, `services/windows_agent`, `services/voice_brain` — 35/35 offline tests passing).
 
-> **Download Rule:** Nothing is downloaded without your explicit command, and every download/cache/venv stays strictly on **`D:\` drive**.
+> **Download Rule:** Standing permission granted to install needed packages strictly onto **`D:\` drive**.
+> **Unified Mode Update:** All separate modes/personas were removed into **one unified Sunflower voice experience** that talks freely, supports 1–2 hour learning sessions, and immediately executes everyday PC voice commands (`open_url`, `search_web`, `open_app`, `press_hotkey`, `type_text`, `list_windows`, `clipboard`, `read_study_file`). Destructive actions (`delete_file`, `run_shell`) remain approval-gated alongside the emergency Kill Switch.
 
 ---
 

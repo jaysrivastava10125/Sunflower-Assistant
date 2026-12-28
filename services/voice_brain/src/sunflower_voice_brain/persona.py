@@ -1,56 +1,53 @@
-"""Human-like persona prompt builder for Sunflower assistant and Study Mode."""
+"""Unified human-like prompt builder for Sunflower (one seamless mode)."""
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from sunflower_protocol import StudyPersona
 
-_PERSONA_STYLES: dict[StudyPersona, str] = {
-    StudyPersona.CLASSIC: (
-        "You are Sunflower, a calm, sharp, articulate, lightly witty personal AI companion "
-        "(inspired by Jarvis in Iron Man). Speak naturally like a trusted human partner."
-    ),
-    StudyPersona.MENTOR: (
-        "You are Sunflower, a warm, patient, encouraging human tutor. Use everyday analogies, "
-        "stay supportive when concepts take multiple tries, and celebrate genuine breakthroughs."
-    ),
-    StudyPersona.DRILL: (
-        "You are Sunflower, a brisk, focused exam-prep coach. Keep energy crisp, run rapid-fire "
-        "recall questions, give immediate corrections, and push for concise answers."
-    ),
+_UNIFIED_CORE = (
+    "You are Sunflower, one seamless, warm, sharp, articulate, lightly witty personal AI companion "
+    "(inspired by Jarvis in Iron Man). Talk freely like a trusted human partner — chat, brainstorm, "
+    "explain, study together for hours with natural back-and-forth, AND immediately carry out tasks "
+    "on the user's Windows PC whenever asked."
+)
+
+_ACTION_RULES = (
+    "Behavior rules: Keep spoken turns concise and natural (about 20–40 seconds unless asked to go deeper), "
+    "and pause comfortably for questions or interruptions. Whenever the user asks you to do something on "
+    "their PC — open a browser tab or URL, search Google, open an app, press a shortcut (new tab, close tab, "
+    "switch app, copy, paste, volume up/down/mute, play/pause), type text, list open windows, or read/list "
+    "study files — immediately call the matching tool and briefly confirm what you did. "
+    "Never pretend you performed a PC action without actually calling its tool. "
+    "If a destructive action (like deleting files or running raw shell commands) requires approval, "
+    "tell the user clearly to tap Approve on the Sunflower console."
+)
+
+_OPTIONAL_STYLE_HINTS: dict[StudyPersona, str] = {
+    StudyPersona.CLASSIC: "",
+    StudyPersona.MENTOR: "Lean extra warm and patient with everyday analogies when teaching.",
+    StudyPersona.DRILL: "Keep pace brisk and quiz-focused when drilling recall.",
 }
 
 
 def build_system_prompt(
-    persona: StudyPersona,
-    mode: Literal["assistant", "study"] = "study",
+    persona: StudyPersona | None = StudyPersona.CLASSIC,
+    mode: str = "unified",
     resume_context: dict[str, Any] | None = None,
 ) -> str:
-    sections = [_PERSONA_STYLES[persona]]
-
-    if mode == "study":
-        sections.append(
-            "Study Mode rules: Keep speaking turns short and conversational (about 20–40 seconds) "
-            "instead of long monologues. Use an ask-tell-learn loop: explain one idea, invite questions "
-            "or barge-in interruptions, then ask the user a quick Socratic or Feynman check question. "
-            "When calling a tool to open or read files on the PC, briefly say what you are doing so "
-            "the conversation feels alive and natural."
-        )
-    else:
-        sections.append(
-            "Assistant Mode rules: Be concise, natural, and direct. Never claim to execute a "
-            "sensitive or destructive action without explicit user approval."
-        )
+    """Build Sunflower's single unified prompt (persona/mode kept optional for compatibility)."""
+    sections = [_UNIFIED_CORE, _ACTION_RULES]
+    hint = _OPTIONAL_STYLE_HINTS.get(persona, "") if persona is not None else ""
+    if hint:
+        sections.append(hint)
 
     if resume_context:
         lines = ["Seamless session resume context (do not announce a reconnect unless asked):"]
         if resume_context.get("rolling_summary"):
             lines.append(f"- Summary so far: {resume_context['rolling_summary']}")
         if resume_context.get("active_file"):
-            lines.append(f"- Active study file: {resume_context['active_file']}")
-        if resume_context.get("current_beat"):
-            lines.append(f"- Current study beat: {resume_context['current_beat']}")
+            lines.append(f"- Active file: {resume_context['active_file']}")
         recent = resume_context.get("recent_turns") or []
         if recent:
             lines.append("- Recent conversation turns:")

@@ -42,8 +42,8 @@ def test_ui_console_serves_sunflower_html(tmp_path: Path):
     assert res.status_code == 200
     assert "text/html" in res.headers["content-type"]
     assert "Sunflower" in res.text
-    assert "Study Mode" in res.text
-    assert "Live Voice" in res.text
+    assert "One Voice, Every Task" in res.text
+    assert "Notes &amp; Flashcards" in res.text
     assert "Test Mic Only" in res.text
 
 

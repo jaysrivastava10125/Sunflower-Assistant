@@ -101,20 +101,63 @@ def test_safe_study_list_and_read_with_truncation(tmp_path: Path):
     assert len(audits) == 2
 
 
-def test_open_allowed_app_rejects_unlisted_app_even_with_approval(tmp_path: Path):
-    dispatcher, approvals, _, _, launched, _, _ = make_dispatcher(tmp_path)
+def test_open_allowed_app_executes_directly_and_rejects_unlisted(tmp_path: Path):
+    dispatcher, _, _, _, launched, _, _ = make_dispatcher(tmp_path)
 
     bad_call = make_call("windows.open_allowed_app", {"app_name": "powershell"})
-    bad_token = approvals.issue(bad_call)
-    bad_res = dispatcher.dispatch(bad_call.model_copy(update={"approval_token": bad_token}))
+    bad_res = dispatcher.dispatch(bad_call)
     assert bad_res.ok is False
     assert launched == []
 
     good_call = make_call("windows.open_allowed_app", {"app_name": "vscode"})
-    good_token = approvals.issue(good_call)
-    good_res = dispatcher.dispatch(good_call.model_copy(update={"approval_token": good_token}))
+    good_res = dispatcher.dispatch(good_call)
     assert good_res.ok is True
+    assert good_res.risk_tier == RiskTier.SAFE
     assert launched == ["code"]
+
+
+def test_unified_voice_pc_control_tools(tmp_path: Path):
+    study_root = tmp_path / "study"
+    study_root.mkdir()
+    opened_urls: list[str] = []
+    pressed_keys: list[list[int]] = []
+    typed: list[str] = []
+
+    approvals = ApprovalService("voice-secret")
+    gate = SafetyGate(approvals, KillSwitch())
+    ctx = WindowsToolContext(
+        allowed_roots=[study_root],
+        allowed_apps={"chrome": ["chrome.exe"]},
+        clipboard_get=lambda: "",
+        clipboard_set=lambda _: None,
+        app_launcher=lambda _: None,
+        shell_runner=lambda cmd: cmd,
+        url_opener=opened_urls.append,
+        hotkey_sender=pressed_keys.append,
+        text_typer=typed.append,
+        window_lister=lambda: [{"title": "Chrome"}],
+    )
+    dispatcher = WindowsDispatcher(gate, ctx)
+
+    assert dispatcher.dispatch(make_call("windows.open_url", {"url": "youtube.com"})).ok is True
+    assert opened_urls[-1] == "https://youtube.com"
+    assert dispatcher.dispatch(make_call("windows.open_url", {"url": "javascript:alert(1)"})).ok is False
+    assert dispatcher.dispatch(make_call("windows.open_url", {"url": "file:///C:/Windows/win.ini"})).ok is False
+
+    search_res = dispatcher.dispatch(make_call("windows.search_web", {"query": "Newton laws"}))
+    assert search_res.ok is True
+    assert "google.com/search?q=Newton+laws" in search_res.output["opened_url"]
+
+    assert dispatcher.dispatch(make_call("windows.press_hotkey", {"name": "new_tab"})).ok is True
+    assert pressed_keys[-1] == [0x11, 0x54]
+    assert dispatcher.dispatch(make_call("windows.press_hotkey", {"name": "format_disk"})).ok is False
+
+    assert dispatcher.dispatch(make_call("windows.type_text", {"text": "Hello Sunflower"})).ok is True
+    assert typed == ["Hello Sunflower"]
+
+    wins = dispatcher.dispatch(make_call("windows.list_windows"))
+    assert wins.ok is True
+    assert wins.output["windows"] == [{"title": "Chrome"}]
 
 
 def test_destructive_tools_require_single_use_approval(tmp_path: Path):

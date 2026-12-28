@@ -15,7 +15,7 @@ from sunflower_control_api.config import Settings
 from sunflower_protocol.safety import ApprovalService, KillSwitch, SafetyGate
 from sunflower_windows_agent.dispatcher import WindowsDispatcher
 from sunflower_windows_agent.server import PendingApprovalQueue, create_agent_app
-from sunflower_windows_agent.tools import WindowsToolContext
+from sunflower_windows_agent.tools import DEFAULT_ALLOWED_APPS, WindowsToolContext
 
 
 def _parse_study_roots() -> list[Path]:
@@ -32,7 +32,7 @@ def build_agent_app():
     kill_switch = KillSwitch()
     ctx = WindowsToolContext(
         allowed_roots=_parse_study_roots(),
-        allowed_apps={"notepad": ["notepad.exe"], "vscode": ["code"]},
+        allowed_apps=dict(DEFAULT_ALLOWED_APPS),
     )
     dispatcher = WindowsDispatcher(SafetyGate(approvals, kill_switch), ctx)
     remote_enabled = os.getenv("SUNFLOWER_REMOTE_CONTROL", "false").strip().lower() == "true"
