@@ -1,0 +1,47 @@
+[project]
+name = "sunflower-workspace"
+version = "0.1.0"
+description = "Sunflower cross-platform human-like voice AI, Study Mode, and internet remote access backend"
+requires-python = ">=3.12"
+dependencies = [
+    "sunflower-protocol",
+    "sunflower-control-api",
+    "sunflower-windows-agent",
+    "sunflower-voice-brain",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = [
+    "packages/protocol",
+    "services/control_api",
+    "services/windows_agent",
+    "services/voice_brain",
+]
+
+[tool.uv.sources]
+sunflower-protocol = { workspace = true }
+sunflower-control-api = { workspace = true }
+sunflower-windows-agent = { workspace = true }
+sunflower-voice-brain = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [
+    "packages/protocol/src",
+    "services/control_api/src",
+    "services/windows_agent/src",
+    "services/voice_brain/src",
+]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q"

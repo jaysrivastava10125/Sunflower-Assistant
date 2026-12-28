@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sunflower-windows-agent"
+version = "0.1.0"
+description = "Sandboxed, safety-gated Windows MCP tool execution agent for Sunflower"
+requires-python = ">=3.12"
+dependencies = [
+    "sunflower-protocol",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sunflower_windows_agent"]

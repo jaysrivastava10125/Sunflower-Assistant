@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sunflower-protocol"
+version = "0.1.0"
+description = "Shared schemas, capability rules, and fail-closed safety policy for Sunflower"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.7",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sunflower_protocol"]

@@ -1,0 +1,26 @@
+# Python & uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Secrets & local data
+.env
+*.env.local
+*.db
+*.sqlite
+*.sqlite3
+sunflower_data/
+
+# IDEs & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Superpowers scratch
+.superpowers/
