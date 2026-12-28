@@ -19,6 +19,10 @@ All Python tooling is installed under `D:\sunflower-tools\` and `D:\idea format\
 # Run full automated test suite (offline, zero API keys needed)
 & "D:\idea format\.venv\Scripts\pytest.exe" -v
 
+# Run Flutter client unit tests (Windows/Android/iOS capability & API client)
+$env:PUB_CACHE='D:\sunflower-tools\pub-cache'
+& "D:\sunflower-tools\flutter\bin\flutter.bat" --no-version-check test apps/client_flutter
+
 # Check live voice brain environment readiness
 & "D:\idea format\.venv\Scripts\python.exe" -m sunflower_voice_brain.agent
 

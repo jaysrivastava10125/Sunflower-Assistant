@@ -24,3 +24,12 @@ Thumbs.db
 
 # Superpowers scratch
 .superpowers/
+
+# Flutter
+apps/client_flutter/.dart_tool/
+apps/client_flutter/build/
+apps/client_flutter/.flutter-plugins*
+apps/client_flutter/android/local.properties
+apps/client_flutter/android/app/src/main/java/io/flutter/plugins/
+apps/client_flutter/ios/Flutter/
+apps/client_flutter/ios/Runner/GeneratedPluginRegistrant.*
