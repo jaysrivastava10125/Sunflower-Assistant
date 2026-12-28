@@ -21,8 +21,9 @@ from sunflower_windows_agent.remote_desktop import (
     RemoteInputEvent,
     ScreenCapturer,
     analyze_screen_with_gemini,
+    pick_tag_with_gemini,
 )
-from sunflower_windows_agent.ui_automation import WindowsUIAutomation
+from sunflower_windows_agent.ui_automation import get_shared_uia
 from sunflower_windows_agent.wake_listener import LocalWakeWordService
 
 
@@ -81,6 +82,12 @@ class ScreenAnalyzeRequest(BaseModel):
     quality: int = 60
 
 
+class ScreenPointRequest(BaseModel):
+    target: str
+    monitor_index: int = 1
+    app: str = ""
+
+
 class FastCommandRequest(BaseModel):
     text: str
     device_id: str = "windows-local"
@@ -109,16 +116,105 @@ def create_agent_app(
     ui_automation: Any | None = None,
     wake_service: Any | None = None,
     vision_analyzer: Any | None = None,
+    ocr_reader: Any | None = None,
+    tag_vision_fn: Any | None = None,
     remote_control_enabled: bool = False,
 ) -> FastAPI:
     approval_queue = queue or PendingApprovalQueue()
     capturer = screen_capturer or ScreenCapturer()
     injector = input_injector or InputInjector()
-    uia = ui_automation or WindowsUIAutomation()
+    uia = ui_automation or get_shared_uia()
     waker = wake_service if wake_service is not None else LocalWakeWordService()
     analyzer = vision_analyzer or analyze_screen_with_gemini
+    ocr_fn = ocr_reader
+    tag_fn = tag_vision_fn or pick_tag_with_gemini
     share_state = {"enabled": False}
-    app = FastAPI(title="Sunflower Windows Agent", version="0.4.0")
+    last_timings: dict[str, int] = {
+        "wake_ms": 0,
+        "fast_match_ms": 0,
+        "uia_ms": 0,
+        "ocr_ms": 0,
+        "vision_ms": 0,
+    }
+    app = FastAPI(title="Sunflower Windows Agent", version="0.5.0")
+
+    def _run_fast_text(text: str, device_id: str = "windows-local") -> dict[str, Any]:
+        import time as _time
+
+        t0 = _time.perf_counter()
+        from sunflower_voice_brain.fast_commands import (
+            format_fast_reply,
+            match_fast_command,
+            split_eager_open,
+        )
+
+        matched = match_fast_command(text)
+        if matched is None:
+            # Eager first step for "open Brave and <rest>" (runs open immediately before LLM).
+            eager, rest = split_eager_open(text)
+            if eager is None:
+                last_timings["fast_match_ms"] = int((_time.perf_counter() - t0) * 1000)
+                return {"matched": False}
+            tool_name, args = eager
+            call = ToolCallEnvelope(
+                call_id=f"eager-{uuid.uuid4().hex[:8]}",
+                device_id=device_id,
+                tool_name=tool_name,
+                args=args,
+                requested_at=datetime.now(UTC),
+            )
+            result = dispatcher.dispatch(call)
+            last_timings["fast_match_ms"] = int((_time.perf_counter() - t0) * 1000)
+            return {
+                "matched": False,
+                "eager_executed": True,
+                "tool_name": tool_name,
+                "reply": format_fast_reply(tool_name, args, result.output),
+                "remainder": rest,
+                "result": result.model_dump(mode="json"),
+            }
+
+        tool_name, args = matched
+        if tool_name == "local.say":
+            reply = format_fast_reply(tool_name, args)
+            last_timings["fast_match_ms"] = int((_time.perf_counter() - t0) * 1000)
+            return {
+                "matched": True,
+                "tool_name": tool_name,
+                "reply": reply,
+                "result": {
+                    "call_id": f"local-{uuid.uuid4().hex[:8]}",
+                    "ok": True,
+                    "risk_tier": RiskTier.SAFE.value,
+                    "output": {"text": reply},
+                    "error": None,
+                    "executed_at": datetime.now(UTC).isoformat(),
+                },
+            }
+
+        call = ToolCallEnvelope(
+            call_id=f"fast-{uuid.uuid4().hex[:8]}",
+            device_id=device_id,
+            tool_name=tool_name,
+            args=args,
+            requested_at=datetime.now(UTC),
+        )
+        result = dispatcher.dispatch(call)
+        last_timings["fast_match_ms"] = int((_time.perf_counter() - t0) * 1000)
+        return {
+            "matched": True,
+            "tool_name": tool_name,
+            "reply": format_fast_reply(tool_name, args, result.output),
+            "result": result.model_dump(mode="json"),
+        }
+
+    if hasattr(waker, "set_on_command"):
+        def _handle_wake_command(_cmd_id: int, _phrase: str, command: str) -> dict[str, Any] | None:
+            if kill_switch.is_engaged:
+                return None
+            return _run_fast_text(command, device_id="windows-local")
+
+        waker.set_on_command(_handle_wake_command)
 
     def _resolve_monitor(monitor_index: int) -> MonitorRect:
         monitors = capturer.list_monitors()
@@ -131,6 +227,8 @@ def create_agent_app(
 
     @app.get("/agent/status")
     def agent_status() -> dict[str, Any]:
+        if hasattr(uia, "last_uia_ms"):
+            last_timings["uia_ms"] = int(uia.last_uia_ms)
         return {
             "ok": True,
             "service": "sunflower-windows-agent",
@@ -139,6 +237,7 @@ def create_agent_app(
             "pending_approvals": len(approval_queue),
             "remote_control_enabled": remote_control_enabled,
             "screen_share_enabled": share_state["enabled"],
+            "timings_ms": dict(last_timings),
         }
 
     @app.post("/agent/execute")
@@ -230,39 +329,114 @@ def create_agent_app(
             max_width=req.max_width,
             quality=req.quality,
         )
+        import time as _time
+
+        t_vis = _time.perf_counter()
         try:
             result = analyzer(jpeg, req.question)
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
+        last_timings["vision_ms"] = int((_time.perf_counter() - t_vis) * 1000)
         return {
             "ok": True,
             "monitor": monitor.index,
+            "vision_ms": last_timings["vision_ms"],
             **result,
+        }
+
+    @app.post("/agent/screen/point")
+    def point_on_screen(req: ScreenPointRequest) -> dict[str, Any]:
+        """Locate target on screen: local Windows OCR first, then Set-of-Marks tag lookup."""
+        import re as _re
+        import time as _time
+        from io import BytesIO
+
+        from PIL import Image
+
+        from sunflower_windows_agent.screen_text import (
+            asks_for_secret,
+            draw_set_of_marks,
+            find_text_matches,
+            ocr_image,
+        )
+
+        if kill_switch.is_engaged:
+            raise HTTPException(status_code=423, detail="kill_switch_engaged")
+        target = req.target.strip()
+        if not target:
+            raise HTTPException(status_code=400, detail="target must not be empty")
+
+        monitor = _resolve_monitor(req.monitor_index)
+        jpeg_raw = capturer.capture_jpeg(
+            monitor_index=monitor.index, max_width=monitor.width, quality=85
+        )
+        img = Image.open(BytesIO(jpeg_raw)).convert("RGB")
+
+        t_ocr = _time.perf_counter()
+        lines = (ocr_fn or ocr_image)(img) or []
+        last_timings["ocr_ms"] = int((_time.perf_counter() - t_ocr) * 1000)
+        hits = find_text_matches(lines, target)
+        if hits:
+            hx, hy, label = hits[0]
+            return {
+                "ok": True,
+                "method": "ocr_local",
+                "label": label,
+                "x": round(hx / max(1.0, float(img.width)), 4),
+                "y": round(hy / max(1.0, float(img.height)), 4),
+                "ocr_ms": last_timings["ocr_ms"],
+            }
+
+        # Cloud Set-of-Marks fallback: enforce Share Screen privacy & password protection.
+        if not share_state["enabled"]:
+            raise HTTPException(status_code=403, detail="screen_share_disabled")
+
+        raw_info = uia.raw_elements(req.app, fresh=True, include_unnamed=True, limit=150) if hasattr(uia, "raw_elements") else None
+        marks = raw_info[2] if raw_info else []
+        if any(getattr(e, "password", False) for e in marks) or asks_for_secret(lines):
+            raise HTTPException(
+                status_code=403,
+                detail="Password field detected on screen — screenshot upload blocked.",
+            )
+        if not marks:
+            return {"ok": False, "error": "No clickable controls found to tag."}
+
+        marked_jpeg = draw_set_of_marks(
+            img,
+            marks,
+            box=(monitor.left, monitor.top, monitor.left + monitor.width, monitor.top + monitor.height),
+        )
+        t_vis = _time.perf_counter()
+        try:
+            reply = str(tag_fn(marked_jpeg, target) or "")
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        last_timings["vision_ms"] = int((_time.perf_counter() - t_vis) * 1000)
+
+        m = _re.search(r"\d+", reply)
+        if not m:
+            return {"ok": False, "error": f"Target '{target}' not found on screen."}
+        idx = int(m.group(0))
+        if idx < 1 or idx > len(marks):
+            return {"ok": False, "error": f"Tag #{idx} out of range."}
+        chosen = marks[idx - 1]
+        norm_x = round((float(chosen.x) - monitor.left) / max(1.0, float(monitor.width)), 4)
+        norm_y = round((float(chosen.y) - monitor.top) / max(1.0, float(monitor.height)), 4)
+        return {
+            "ok": True,
+            "method": "set_of_marks",
+            "tag": idx,
+            "label": getattr(chosen, "name", ""),
+            "x": norm_x,
+            "y": norm_y,
+            "vision_ms": last_timings["vision_ms"],
         }
 
     @app.post("/agent/fast-command")
     def execute_fast_command(req: FastCommandRequest) -> dict[str, Any]:
         if kill_switch.is_engaged:
             raise HTTPException(status_code=423, detail="kill_switch_engaged")
-        from sunflower_voice_brain.fast_commands import match_fast_command
-
-        matched = match_fast_command(req.text)
-        if matched is None:
-            return {"matched": False}
-        tool_name, args = matched
-        call = ToolCallEnvelope(
-            call_id=f"fast-{uuid.uuid4().hex[:8]}",
-            device_id=req.device_id,
-            tool_name=tool_name,
-            args=args,
-            requested_at=datetime.now(UTC),
-        )
-        result = dispatcher.dispatch(call)
-        return {
-            "matched": True,
-            "tool_name": tool_name,
-            "result": result.model_dump(mode="json"),
-        }
+        return _run_fast_text(req.text, device_id=req.device_id)
 
     @app.get("/agent/screen/frame")
     def get_screen_frame(monitor: int = 1, max_width: int = 960, quality: int = 60) -> Response:
@@ -342,19 +516,40 @@ def create_agent_app(
     @app.websocket("/agent/wake/ws")
     async def wake_ws(websocket: WebSocket) -> None:
         await websocket.accept()
-        last_seen = int(waker.status().get("last_wake_id", 0))
+        init_st = waker.status()
+        last_seen = int(init_st.get("last_wake_id", 0))
+        last_cmd_seen = int(init_st.get("last_command_id", 0))
         try:
             while True:
                 st = waker.status()
                 await websocket.send_json({"type": "wake.status", **st})
+                cur_cmd_id = int(st.get("last_command_id", 0))
+                if cur_cmd_id > last_cmd_seen:
+                    last_cmd_seen = cur_cmd_id
+                    last_timings["wake_ms"] = int(st.get("last_wake_ms", 0))
+                    await websocket.send_json(
+                        {
+                            "type": "wake.command",
+                            "command_id": cur_cmd_id,
+                            "phrase": st.get("last_phrase", "hey sunflower"),
+                            "command": st.get("last_command", ""),
+                            "tool_name": st.get("last_tool", ""),
+                            "reply": st.get("last_reply", "Done."),
+                            "wake_ms": int(st.get("last_wake_ms", 0)),
+                            "matched": True,
+                        }
+                    )
                 cur_id = int(st.get("last_wake_id", 0))
                 if cur_id > last_seen:
                     last_seen = cur_id
+                    last_timings["wake_ms"] = int(st.get("last_wake_ms", 0))
                     await websocket.send_json(
                         {
                             "type": "wake.detected",
                             "wake_id": cur_id,
                             "phrase": st.get("last_phrase", "hey sunflower"),
+                            "initial_command": st.get("last_initial_command", ""),
+                            "wake_ms": int(st.get("last_wake_ms", 0)),
                         }
                     )
                 await asyncio.sleep(0.04)
@@ -364,3 +559,17 @@ def create_agent_app(
             return
 
     return app
+
+
+def warmup_background() -> None:
+    """Pre-import heavy modules off-thread so the first voice/screen request has no cold lag."""
+    import threading
+
+    def _load() -> None:
+        for mod in ("mss", "PIL.Image", "comtypes.client", "vosk", "sounddevice", "google.genai"):
+            try:
+                __import__(mod)
+            except Exception:
+                pass
+
+    threading.Thread(target=_load, name="sunflower-warmup", daemon=True).start()

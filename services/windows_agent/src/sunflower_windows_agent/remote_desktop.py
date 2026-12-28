@@ -205,6 +205,28 @@ class ScreenCapturer:
 
 DEFAULT_VISION_MODEL = "gemini-3.5-flash-lite"
 _VISION_CLIENT_CACHE: dict[str, Any] = {}
+_MODEL_COOLDOWN: dict[str, float] = {}
+_COOLDOWN_SECONDS = 120.0
+
+
+def _check_model_cooldown(model_name: str) -> None:
+    import time
+
+    until = _MODEL_COOLDOWN.get(model_name, 0.0)
+    if time.monotonic() < until:
+        raise RuntimeError(
+            f"Vision model '{model_name}' in cooldown after recent failure; retry shortly."
+        )
+
+
+def _mark_model_failed(model_name: str) -> None:
+    import time
+
+    _MODEL_COOLDOWN[model_name] = time.monotonic() + _COOLDOWN_SECONDS
+
+
+def _mark_model_ok(model_name: str) -> None:
+    _MODEL_COOLDOWN.pop(model_name, None)
 
 
 def _get_vision_client(api_key: str) -> Any:
@@ -233,6 +255,7 @@ def analyze_screen_with_gemini(
         raise RuntimeError("GEMINI_API_KEY is not configured")
 
     chosen_model = (model or os.getenv("GEMINI_VISION_MODEL", DEFAULT_VISION_MODEL)).strip() or DEFAULT_VISION_MODEL
+    _check_model_cooldown(chosen_model)
     prompt = (
         "Read this Windows screenshot carefully and answer concisely for a voice assistant.\n"
         "Include: exact visible text/errors/active tab/app, and if the user wants to click or interact "
@@ -241,14 +264,57 @@ def analyze_screen_with_gemini(
         f"Question: {question.strip() or 'Describe what is on screen right now.'}"
     )
     client = _get_vision_client(api_key)
-    response = client.models.generate_content(
-        model=chosen_model,
-        contents=[
-            types.Part.from_bytes(data=jpeg_bytes, mime_type="image/jpeg"),
-            prompt,
-        ],
-    )
+    try:
+        response = client.models.generate_content(
+            model=chosen_model,
+            contents=[
+                types.Part.from_bytes(data=jpeg_bytes, mime_type="image/jpeg"),
+                prompt,
+            ],
+        )
+    except Exception:
+        _mark_model_failed(chosen_model)
+        raise
+    _mark_model_ok(chosen_model)
     return {
         "model": chosen_model,
         "analysis": (response.text or "").strip(),
     }
+
+
+def pick_tag_with_gemini(
+    jpeg_bytes: bytes,
+    target: str,
+    model: str | None = None,
+) -> str:
+    """Ask fast Gemini Vision to return ONLY the numbered red Set-of-Marks tag for target."""
+    import os
+
+    from google.genai import types
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not configured")
+    chosen_model = (
+        model or os.getenv("GEMINI_VISION_MODEL", DEFAULT_VISION_MODEL)
+    ).strip() or DEFAULT_VISION_MODEL
+    _check_model_cooldown(chosen_model)
+    prompt = (
+        "Small numbered red tags mark clickable items in this screenshot. "
+        f'Which tag number is on: "{target.strip()[:160]}"? '
+        "Reply with ONLY the integer number, or NONE."
+    )
+    client = _get_vision_client(api_key)
+    try:
+        response = client.models.generate_content(
+            model=chosen_model,
+            contents=[
+                types.Part.from_bytes(data=jpeg_bytes, mime_type="image/jpeg"),
+                prompt,
+            ],
+        )
+    except Exception:
+        _mark_model_failed(chosen_model)
+        raise
+    _mark_model_ok(chosen_model)
+    return (response.text or "").strip()

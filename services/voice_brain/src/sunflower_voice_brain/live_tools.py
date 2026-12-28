@@ -59,6 +59,48 @@ class SunflowerLiveToolkit:
     async def list_windows(self) -> dict[str, Any]:
         return await self._call_agent("windows.list_windows", {})
 
+    async def desktop_elements(self, app: str = "", fresh: bool = False) -> dict[str, Any]:
+        return await self._call_agent("windows.desktop_elements", {"app": app, "fresh": fresh})
+
+    async def desktop_click(
+        self,
+        id: int | None = None,
+        name: str = "",
+        app: str = "",
+        double: bool = False,
+        right: bool = False,
+    ) -> dict[str, Any]:
+        args: dict[str, Any] = {"name": name, "app": app, "double": double, "right": right}
+        if id is not None:
+            args["id"] = int(id)
+        return await self._call_agent("windows.desktop_click", args)
+
+    async def desktop_type(
+        self,
+        text: str,
+        id: int | None = None,
+        field: str = "",
+        app: str = "",
+    ) -> dict[str, Any]:
+        args: dict[str, Any] = {"text": text, "field": field, "app": app}
+        if id is not None:
+            args["id"] = int(id)
+        return await self._call_agent("windows.desktop_type", args)
+
+    async def point_screen(self, target: str, monitor_index: int = 1) -> dict[str, Any]:
+        response = await self._client.post(
+            "/agent/screen/point",
+            json={"target": target, "monitor_index": monitor_index},
+        )
+        body = response.json() if response.content else {}
+        if response.status_code == 200 and body.get("ok"):
+            return body
+        return {
+            "ok": False,
+            "status": f"http_{response.status_code}",
+            "error": body.get("detail", "point_failed"),
+        }
+
     async def focus_window(self, title: str) -> dict[str, Any]:
         return await self._call_agent("windows.focus_window", {"title": title})
 

@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sunflower — Neural HUD</title>
+  <link rel="preconnect" href="https://livekit.cloud" crossorigin />
   <style>
     :root {
       --bg-void: #04060b;
@@ -654,6 +655,7 @@
 
       <div class="row">
         <button id="shareScreenBtn" class="secondary">Share Screen: OFF</button>
+        <button id="warmLinkBtn" class="secondary">Warm Link: OFF</button>
         <button id="startVoiceBtn" class="secondary">Talk Now</button>
         <button id="muteMicBtn" class="secondary" disabled>Mute Mic</button>
         <button id="standbyBtn" class="secondary" disabled>Standby</button>
@@ -677,6 +679,7 @@
     <details id="workspaceDrawer" class="workspace">
       <summary>
         <span>Subsystem Console · Remote Screen, Notes, Flashcards &amp; Devices</span>
+        <span id="latencyBadge" class="badge">Latency: —</span>
         <span class="badge">Toggle</span>
       </summary>
       <div class="ws-grid">
@@ -749,6 +752,42 @@
     let wakeRestartTimer = null;
     let currentLevel = 0;
     let prefetchedToken = null;
+    const STORAGE_WARM = "sunflower.warmLink";
+    let warmLinkOn = localStorage.getItem(STORAGE_WARM) === "true";
+    let warmIdleTimer = null;
+    let preconnectedOrigins = new Set();
+
+    function preconnectOrigin(wsOrHttpUrl) {
+      try {
+        const origin = new URL(wsOrHttpUrl).origin.replace(/^wss:/, "https:").replace(/^ws:/, "http:");
+        if (preconnectedOrigins.has(origin)) return;
+        preconnectedOrigins.add(origin);
+        const link = document.createElement("link");
+        link.rel = "preconnect";
+        link.href = origin;
+        link.crossOrigin = "";
+        document.head.appendChild(link);
+      } catch {}
+    }
+
+    function speakInstant(text) {
+      if (!text || !window.speechSynthesis) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.rate = 1.12;
+        u.pitch = 1.0;
+        window.speechSynthesis.speak(u);
+      } catch {}
+    }
+
+    function updateWarmUi() {
+      const btn = $("warmLinkBtn");
+      if (!btn) return;
+      btn.textContent = warmLinkOn ? "Warm Link: ON" : "Warm Link: OFF";
+      btn.style.borderColor = warmLinkOn ? "rgba(61,240,160,0.65)" : "";
+      btn.style.color = warmLinkOn ? "#a4ffdb" : "";
+    }
 
     // Lightweight 60fps Canvas radial holographic equalizer around the core
     const reactorCanvas = $("reactorCanvas");
@@ -1076,6 +1115,7 @@
         if (!res.ok) return;
         const body = await res.json();
         prefetchedToken = { roomName, url: body.url, token: body.token, fetchedAt: Date.now() };
+        preconnectOrigin(body.url);
       } catch {}
     }
 
@@ -1108,16 +1148,25 @@
           if (msg.type === "wake.status") {
             applyMeterVisual(msg.mic_level || 0);
             if (msg.error) $("wakeStatus").textContent = `Mic error: ${msg.error}`;
+          } else if (msg.type === "wake.command") {
+            playWakeChime();
+            const ms = msg.wake_ms || 0;
+            addFeed("Instant", `${msg.command} → ${msg.reply} (${ms} ms, local)`);
+            $("voiceState").textContent = msg.reply || "Done.";
+            speakInstant(msg.reply || "Done.");
+            setTimeout(() => {
+              if (!inLiveCall && !killEngaged) $("voiceState").textContent = `Awaiting "${displayWakePhrase()}"`;
+            }, 1400);
           } else if (msg.type === "wake.detected") {
             wakeWaking = true;
             stopWakeWs();
             applyMeterVisual(0);
             playWakeChime();
-            addFeed("Wake", `Heard "${displayWakePhrase()}"`);
+            const initCmd = (msg.initial_command || "").trim();
+            addFeed("Wake", initCmd ? `Heard "${displayWakePhrase()}" → "${initCmd}"` : `Heard "${displayWakePhrase()}"`);
             $("voiceState").textContent = `Awakening ${displayWakeName()}...`;
-            await new Promise((r) => setTimeout(r, 40));
             try {
-              await connectLiveVoice("");
+              await connectLiveVoice(initCmd);
             } catch (err) {
               addFeed("Error", err.message);
               $("voiceState").textContent = `Error: ${err.message}`;
@@ -1133,11 +1182,49 @@
       }
     }
 
+    function bindRoomEvents(room) {
+      const { RoomEvent } = window.LivekitClient;
+      room.on(RoomEvent.TrackSubscribed, (track) => {
+        if (track.kind === "audio") {
+          const el = track.attach();
+          el.autoplay = true; el.playsInline = true;
+          $("voiceAudioHost").appendChild(el);
+          el.play?.().catch(() => $("audioUnlockBanner").classList.add("show"));
+        }
+      });
+      room.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
+        const text = segments.map((s) => s.text).join(" ").trim();
+        if (text) addFeed(participant ? (participant.identity.startsWith("agent") ? displayWakeName() : "You") : "Voice", text);
+      });
+      room.on(RoomEvent.DataReceived, (payload) => {
+        try {
+          const msg = JSON.parse(new TextDecoder().decode(payload));
+          if (msg.type === "sunflower.sleep") {
+            addFeed("System", `Returning to "${displayWakePhrase()}" standby.`);
+            setTimeout(() => returnToStandby(), 1200);
+          }
+        } catch {}
+      });
+      room.on(RoomEvent.Disconnected, () => {
+        if (lkRoom === room) lkRoom = null;
+        if (inLiveCall) returnToStandby();
+      });
+    }
+
     async function returnToStandby() {
       inLiveCall = false;
       if (lkRoom) {
-        const old = lkRoom; lkRoom = null;
-        try { await old.disconnect(); } catch {}
+        if (warmLinkOn && !killEngaged && lkRoom.state === "connected") {
+          try { await lkRoom.localParticipant.setMicrophoneEnabled(false); } catch {}
+          const warmRef = lkRoom;
+          if (warmIdleTimer) clearTimeout(warmIdleTimer);
+          warmIdleTimer = setTimeout(async () => {
+            if (!inLiveCall && lkRoom === warmRef) { lkRoom = null; try { await warmRef.disconnect(); } catch {} }
+          }, 5 * 60 * 1000);
+        } else {
+          const old = lkRoom; lkRoom = null;
+          try { await old.disconnect(); } catch {}
+        }
       }
       stopMicMeter();
       $("voiceAudioHost").innerHTML = "";
@@ -1154,9 +1241,25 @@
       await ensureLocalPaired();
       stopWakeRecognition();
       await stopLocalVoskWake();
+      if (warmIdleTimer) { clearTimeout(warmIdleTimer); warmIdleTimer = null; }
       inLiveCall = true;
       setReactorMode("active");
       $("voiceOrb").style.opacity = "1";
+
+      // Fast path: if Warm Link room is already connected (mic unpublished), just unmute + ping!
+      if (lkRoom && lkRoom.state === "connected") {
+        await lkRoom.localParticipant.setMicrophoneEnabled(true);
+        micMuted = false;
+        $("muteMicBtn").textContent = "Mute Mic";
+        $("muteMicBtn").disabled = false;
+        $("standbyBtn").disabled = false;
+        const ping = new TextEncoder().encode(JSON.stringify({ type: "sunflower.wake_ping", initial_command: initialCommand }));
+        try { await lkRoom.localParticipant.publishData(ping, { reliable: true }); } catch {}
+        $("voiceState").textContent = "Neural Link Active — Listening";
+        if (initialCommand) addFeed("You", initialCommand);
+        return;
+      }
+
       let roomName, tokUrl, tokJwt;
       if (prefetchedToken && (Date.now() - prefetchedToken.fetchedAt) < 45 * 60 * 1000) {
         ({ roomName, url: tokUrl, token: tokJwt } = prefetchedToken);
@@ -1180,32 +1283,9 @@
       }
       $("voiceState").textContent = `Linking ${displayWakeName()}...`;
 
-      const { Room, RoomEvent } = window.LivekitClient;
+      const { Room } = window.LivekitClient;
       lkRoom = new Room({ adaptiveStream: true, dynacast: true });
-      lkRoom.on(RoomEvent.TrackSubscribed, (track) => {
-        if (track.kind === "audio") {
-          const el = track.attach();
-          el.autoplay = true; el.playsInline = true;
-          $("voiceAudioHost").appendChild(el);
-          el.play?.().catch(() => $("audioUnlockBanner").classList.add("show"));
-        }
-      });
-      lkRoom.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
-        const text = segments.map((s) => s.text).join(" ").trim();
-        if (text) addFeed(participant ? (participant.identity.startsWith("agent") ? displayWakeName() : "You") : "Voice", text);
-      });
-      lkRoom.on(RoomEvent.DataReceived, (payload) => {
-        try {
-          const msg = JSON.parse(new TextDecoder().decode(payload));
-          if (msg.type === "sunflower.sleep") {
-            addFeed("System", `Returning to "${displayWakePhrase()}" standby.`);
-            setTimeout(() => returnToStandby(), 1200);
-          }
-        } catch {}
-      });
-      lkRoom.on(RoomEvent.Disconnected, () => {
-        if (inLiveCall) returnToStandby();
-      });
+      bindRoomEvents(lkRoom);
 
       await lkRoom.connect(tokUrl, tokJwt);
       await lkRoom.localParticipant.setMicrophoneEnabled(true);
@@ -1233,6 +1313,11 @@
         const r = await fetch(`${AGENT_URL}/agent/status`);
         const st = await r.json();
         killEngaged = Boolean(st.kill_switch_engaged);
+        if (st.timings_ms) {
+          const t = st.timings_ms;
+          const badge = $("latencyBadge");
+          if (badge) badge.textContent = `wake ${t.wake_ms || 0}ms · fast ${t.fast_match_ms || 0}ms · UIA ${t.uia_ms || 0}ms · OCR ${t.ocr_ms || 0}ms · vis ${t.vision_ms || 0}ms`;
+        }
         $("agentPill").textContent = killEngaged ? "HALTED" : "PC Core ready";
         $("agentPill").className = killEngaged ? "pill halted" : "pill live";
         $("voiceOrb").classList.toggle("halted", killEngaged);
@@ -1370,6 +1455,34 @@
     }
 
     $("shareScreenBtn").addEventListener("click", () => setScreenShare(!screenShareOn));
+    $("warmLinkBtn").addEventListener("click", async () => {
+      warmLinkOn = !warmLinkOn;
+      localStorage.setItem(STORAGE_WARM, String(warmLinkOn));
+      updateWarmUi();
+      if (!warmLinkOn && !inLiveCall && lkRoom) {
+        const old = lkRoom; lkRoom = null;
+        try { await old.disconnect(); } catch {}
+      } else if (warmLinkOn && !inLiveCall && !lkRoom && !killEngaged) {
+        try {
+          await prefetchNextToken();
+          if (prefetchedToken && window.LivekitClient) {
+            const { Room } = window.LivekitClient;
+            const r = new Room({ adaptiveStream: true, dynacast: true });
+            bindRoomEvents(r);
+            await r.connect(prefetchedToken.url, prefetchedToken.token);
+            // Zero mic audio leaves the PC while warm — track stays unpublished until wake.
+            lkRoom = r;
+            prefetchedToken = null;
+            addFeed("System", "Warm Link ready (mic OFF until wake phrase).");
+            if (warmIdleTimer) clearTimeout(warmIdleTimer);
+            warmIdleTimer = setTimeout(async () => {
+              if (!inLiveCall && lkRoom === r) { lkRoom = null; try { await r.disconnect(); } catch {} }
+            }, 5 * 60 * 1000);
+          }
+        } catch {}
+      }
+    });
+    updateWarmUi();
     $("voiceRoom").addEventListener("input", () => { syncTitle(); });
     $("voiceRoom").addEventListener("change", async () => {
       localStorage.setItem(STORAGE_NAME, currentWakeName());
@@ -1479,8 +1592,16 @@
         const body = await r.json();
         if (body.matched) {
           const ms = Math.round(performance.now() - t0);
-          addFeed("Instant", `${text} (${ms} ms)`);
+          addFeed("Instant", `${text} → ${body.reply || "Done."} (${ms} ms)`);
           return;
+        }
+        if (body.eager_executed) {
+          const ms = Math.round(performance.now() - t0);
+          addFeed("Instant", `${body.reply || "Opened."} (${ms} ms) — forwarding "${body.remainder}"`);
+          if (lkRoom && inLiveCall) {
+            await lkRoom.localParticipant.sendText(body.remainder || text, { topic: "lk.chat" });
+            return;
+          }
         }
         if (lkRoom && inLiveCall) {
           await lkRoom.localParticipant.sendText(text, { topic: "lk.chat" });

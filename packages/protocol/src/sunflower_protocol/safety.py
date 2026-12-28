@@ -27,6 +27,10 @@ TOOL_RISK_REGISTRY: dict[str, RiskTier] = {
     "windows.press_hotkey": RiskTier.SAFE,
     "windows.type_text": RiskTier.SAFE,
     "windows.remote_input": RiskTier.SAFE,
+    "windows.lock_pc": RiskTier.SAFE,
+    "windows.desktop_elements": RiskTier.SAFE,
+    "windows.desktop_click": RiskTier.SAFE,
+    "windows.desktop_type": RiskTier.SAFE,
     "study.export_notes": RiskTier.SAFE,
     "windows.run_shell": RiskTier.SAFE,
     # Deleting files ALWAYS stays protected behind explicit approval.

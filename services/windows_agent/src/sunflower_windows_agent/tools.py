@@ -39,6 +39,8 @@ ALLOWED_HOTKEYS: dict[str, list[int]] = {
     "space": [0x20],                  # Space
     "page_down": [0x22],              # PageDown
     "page_up": [0x21],                # PageUp
+    "browser_back": [0x12, 0x25],     # Alt+Left
+    "browser_forward": [0x12, 0x27],  # Alt+Right
     "volume_up": [0xAF],              # VK_VOLUME_UP
     "volume_down": [0xAE],            # VK_VOLUME_DOWN
     "volume_mute": [0xAD],            # VK_VOLUME_MUTE
@@ -185,23 +187,19 @@ def _default_text_typer(text: str) -> None:
 
 
 def _default_window_lister() -> list[dict[str, Any]]:
-    from sunflower_windows_agent.ui_automation import WindowsUIAutomation
+    from sunflower_windows_agent.ui_automation import get_shared_uia
 
-    return WindowsUIAutomation().list_windows()
+    return get_shared_uia().list_windows()
 
 
 def _default_window_focuser(title_contains: str) -> str:
-    from pywinauto import Desktop
+    from sunflower_windows_agent.ui_automation import get_shared_uia
 
-    needle = title_contains.strip().lower()
-    if not needle:
-        raise ValueError("Window title query must not be empty")
-    for win in Desktop(backend="uia").windows():
-        title = (win.window_text() or "").strip()
-        if title and win.is_visible() and needle in title.lower():
-            win.set_focus()
-            return title
-    raise FileNotFoundError(f"No open window matching '{title_contains}'")
+    return get_shared_uia().focus_window(title_contains)
+
+
+def _default_pc_locker() -> None:
+    ctypes.windll.user32.LockWorkStation()  # type: ignore[attr-defined]
 
 
 def _default_shell_runner(command: str) -> str:
@@ -248,6 +246,8 @@ class WindowsToolContext:
     text_typer: Callable[[str], None] = _default_text_typer
     window_lister: Callable[[], list[dict[str, Any]]] = _default_window_lister
     window_focuser: Callable[[str], str] = _default_window_focuser
+    pc_locker: Callable[[], None] = _default_pc_locker
+    ui_automation: Any | None = None
 
 
 def execute_windows_tool(
@@ -301,6 +301,12 @@ def execute_windows_tool(
     if tool_name == "windows.open_url":
         safe_url = _normalize_http_url(str(args.get("url", "")))
         browser = str(args.get("browser", "")).strip()
+        # Live desktop reuse: switch to an already-open tab for bare sites instead of spawning duplicates.
+        if not browser and ctx.url_opener is _default_url_opener:
+            from sunflower_windows_agent.ui_automation import get_shared_uia
+
+            if (ctx.ui_automation or get_shared_uia()).switch_to_tab(safe_url):
+                return {"opened_url": safe_url, "browser": "existing_tab", "reused_tab": True}
         if browser:
             opener = ctx.browser_url_opener or _default_browser_url_opener
             opener(safe_url, browser, ctx.allowed_apps)
@@ -328,6 +334,15 @@ def execute_windows_tool(
             raise PermissionError(
                 f"App '{app_name}' not in allowlist. Available: {', '.join(sorted(ctx.allowed_apps))}"
             )
+        # Live desktop reuse: focus an already-open window instead of launching a second instance.
+        if ctx.app_launcher is _default_app_launcher and not args.get("force_new"):
+            from sunflower_windows_agent.ui_automation import get_shared_uia
+
+            uia = ctx.ui_automation or get_shared_uia()
+            found = uia.find_running_app(app_name)
+            if found is not None:
+                uia.focus_window(app_name, min_rank=2)
+                return {"launched": found[1], "app_name": app_name, "reused_window": True}
         resolved = _resolve_executable(exe_list)
         ctx.app_launcher(resolved)
         return {"launched": resolved, "app_name": app_name}
@@ -354,6 +369,45 @@ def execute_windows_tool(
             raise FileNotFoundError(f"File not found: {safe_path}")
         safe_path.unlink()
         return {"deleted": str(safe_path)}
+
+    if tool_name == "windows.lock_pc":
+        ctx.pc_locker()
+        return {"locked": True}
+
+    if tool_name == "windows.desktop_elements":
+        from sunflower_windows_agent.ui_automation import get_shared_uia
+
+        uia = ctx.ui_automation or get_shared_uia()
+        return uia.snapshot_elements(
+            str(args.get("app", "")),
+            fresh=bool(args.get("fresh", False)),
+            limit=int(args.get("limit", 120)),
+        )
+
+    if tool_name == "windows.desktop_click":
+        from sunflower_windows_agent.ui_automation import get_shared_uia
+
+        uia = ctx.ui_automation or get_shared_uia()
+        raw_id = args.get("id")
+        return uia.click_element(
+            id=int(raw_id) if raw_id is not None else None,
+            name=str(args.get("name", "")),
+            app=str(args.get("app", "")),
+            double=bool(args.get("double", False)),
+            right=bool(args.get("right", False)),
+        )
+
+    if tool_name == "windows.desktop_type":
+        from sunflower_windows_agent.ui_automation import get_shared_uia
+
+        uia = ctx.ui_automation or get_shared_uia()
+        raw_id = args.get("id")
+        return uia.type_in_element(
+            str(args.get("text", "")),
+            id=int(raw_id) if raw_id is not None else None,
+            field=str(args.get("field", "")),
+            app=str(args.get("app", "")),
+        )
 
     if tool_name == "windows.run_shell":
         command = str(args.get("command", "")).strip()

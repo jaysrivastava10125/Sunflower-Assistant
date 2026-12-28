@@ -9,6 +9,7 @@ from sunflower_windows_agent.wake_listener import (
     build_wake_grammar,
     matches_local_wake,
     normalize_wake_name,
+    parse_wake_and_command,
 )
 
 
@@ -102,3 +103,55 @@ def test_local_wake_service_reports_missing_model_cleanly(tmp_path):
     st = svc.status()
     assert st["model_ready"] is False
     assert st["running"] is False
+
+
+def test_parse_wake_and_command_extracts_trailing_command():
+    assert parse_wake_and_command("hey friday open youtube", wake_name="Friday") == (
+        True,
+        "open youtube",
+    )
+    assert parse_wake_and_command("hey sunflower, volume up", wake_name="sunflower") == (
+        True,
+        "volume up",
+    )
+    assert parse_wake_and_command("hey sun flower mute", wake_name="sunflower") == (
+        True,
+        "mute",
+    )
+    assert parse_wake_and_command("hey friday", wake_name="Friday") == (True, "")
+    assert parse_wake_and_command("open youtube", wake_name="Friday") == (False, "")
+    assert parse_wake_and_command("hi friday open youtube", wake_name="Friday") == (False, "")
+    assert parse_wake_and_command("[unk] open youtube", wake_name="Friday") == (False, "")
+
+
+def test_fast_command_local_say_returns_reply_without_shell(tmp_path):
+    study_root = tmp_path / "study"
+    study_root.mkdir()
+    approvals = ApprovalService("wake-secret")
+    kill_switch = KillSwitch()
+    dispatcher = WindowsDispatcher(
+        SafetyGate(approvals, kill_switch),
+        WindowsToolContext(
+            allowed_roots=[study_root],
+            allowed_apps={},
+            clipboard_get=lambda: "",
+            clipboard_set=lambda _: None,
+            app_launcher=lambda _: None,
+            shell_runner=lambda cmd: cmd,
+        ),
+    )
+    client = TestClient(
+        create_agent_app(
+            dispatcher=dispatcher,
+            approvals=approvals,
+            kill_switch=kill_switch,
+            queue=PendingApprovalQueue(),
+        )
+    )
+    res = client.post("/agent/fast-command", json={"text": "what time is it"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["matched"] is True
+    assert body["tool_name"] == "local.say"
+    assert ":" in body["reply"]
+    assert body["result"]["ok"] is True

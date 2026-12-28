@@ -29,6 +29,10 @@ DEFAULT_TOOL_NAMES = (
     "type_text",
     "run_shell",
     "list_windows",
+    "desktop_elements",
+    "desktop_click",
+    "desktop_type",
+    "point_screen",
     "read_screen",
     "click_screen",
     "list_study_files",
@@ -42,6 +46,11 @@ DEFAULT_TOOL_NAMES = (
 
 def check_live_env() -> list[str]:
     return [key for key in REQUIRED_LIVE_ENV if not os.getenv(key, "").strip()]
+
+
+def should_skip_greeting(initial_command: str = "", *, warm_standby: bool = False) -> bool:
+    """Skip the spoken 'Yes?' greeting when a command is already queued or link is pre-warmed."""
+    return bool(warm_standby or (initial_command or "").strip())
 
 
 def build_realtime_session_spec(
@@ -137,6 +146,34 @@ def create_livekit_server():
             return await toolkit.list_windows()
 
         @function_tool
+        async def desktop_elements(app: str = "", fresh: bool = False) -> dict[str, Any]:
+            """FAST (0.1 s): List numbered clickable buttons, links, tabs, fields, and text in a Windows app or browser window. Prefer this BEFORE read_screen when clicking or typing!"""
+            return await toolkit.desktop_elements(app=app, fresh=fresh)
+
+        @function_tool
+        async def desktop_click(
+            id: int = 0, name: str = "", app: str = "", double: bool = False, right: bool = False
+        ) -> dict[str, Any]:
+            """FAST: Click a UI element by its #id from desktop_elements (preferred) or visible name."""
+            return await toolkit.desktop_click(
+                id=id if id > 0 else None, name=name, app=app, double=double, right=right
+            )
+
+        @function_tool
+        async def desktop_type(
+            text: str, id: int = 0, field: str = "", app: str = ""
+        ) -> dict[str, Any]:
+            """FAST: Type text into a field by #id or name (automatically refuses password fields)."""
+            return await toolkit.desktop_type(
+                text=text, id=id if id > 0 else None, field=field, app=app
+            )
+
+        @function_tool
+        async def point_screen(target: str) -> dict[str, Any]:
+            """Find an unlabeled icon or visual text on screen (local Windows OCR first, then numbered Set-of-Marks tags) and return its click coordinates."""
+            return await toolkit.point_screen(target=target)
+
+        @function_tool
         async def read_screen(question: str = "Describe what is currently on screen, key text, errors, and clickable targets with normalized (x, y) coordinates.") -> dict[str, Any]:
             """Capture and read the user's shared Windows screen carefully using fast Gemini Vision (returns text and normalized 0..1 coordinates for click_screen)."""
             return await toolkit.read_screen(question)
@@ -215,6 +252,10 @@ def create_livekit_server():
                 type_text,
                 run_shell,
                 list_windows,
+                desktop_elements,
+                desktop_click,
+                desktop_type,
+                point_screen,
                 read_screen,
                 click_screen,
                 list_study_files,
@@ -226,9 +267,34 @@ def create_livekit_server():
             ],
         )
         await session.start(room=ctx.room, agent=agent)
-        await session.generate_reply(
-            instructions="Say only 'Yes?' concisely and wait for the user's command."
-        )
+        # Skip the spoken "Yes?" when a room starts in warm muted standby or with an initial command.
+        room_meta = (ctx.room.metadata or "").lower()
+        warm_standby = "warm=1" in room_meta
+        has_initial = "has_cmd=1" in room_meta
+        if not should_skip_greeting("queued" if has_initial else "", warm_standby=warm_standby):
+            await session.generate_reply(
+                instructions="Say only 'Yes?' concisely and wait for the user's command."
+            )
+
+        @ctx.room.on("data_received")
+        def _on_data(data_packet: Any) -> None:
+            import asyncio
+            import json
+
+            try:
+                msg = json.loads(data_packet.data.decode("utf-8"))
+            except Exception:
+                return
+            if msg.get("type") == "sunflower.wake_ping":
+                cmd = str(msg.get("initial_command") or "").strip()
+                if cmd:
+                    asyncio.create_task(session.generate_reply(user_input=cmd))
+                else:
+                    asyncio.create_task(
+                        session.generate_reply(
+                            instructions="Say only 'Yes?' concisely and wait for the user's command."
+                        )
+                    )
 
     return server
 

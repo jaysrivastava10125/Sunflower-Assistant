@@ -14,7 +14,11 @@ from sunflower_control_api.app import create_app
 from sunflower_control_api.config import Settings
 from sunflower_protocol.safety import ApprovalService, KillSwitch, SafetyGate
 from sunflower_windows_agent.dispatcher import WindowsDispatcher
-from sunflower_windows_agent.server import PendingApprovalQueue, create_agent_app
+from sunflower_windows_agent.server import (
+    PendingApprovalQueue,
+    create_agent_app,
+    warmup_background,
+)
 from sunflower_windows_agent.tools import DEFAULT_ALLOWED_APPS, WindowsToolContext
 
 
@@ -54,6 +58,7 @@ def build_agent_app():
 
 def main() -> None:
     load_dotenv()
+    warmup_background()
     print("Sunflower Local Control Hub starting:")
     print("  Console UI    : http://127.0.0.1:8000/ui")
     print("  Control API   : http://127.0.0.1:8000/health")

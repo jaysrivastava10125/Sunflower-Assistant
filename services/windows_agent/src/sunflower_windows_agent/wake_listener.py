@@ -43,15 +43,26 @@ def build_wake_grammar(wake_name: str = "sunflower") -> list[str]:
 
 def matches_local_wake(text: str, wake_name: str = "sunflower") -> bool:
     """Return True strictly when Vosk recognized 'hey {wake_name}' (never '[unk]' or bare name)."""
+    matched, _ = parse_wake_and_command(text, wake_name=wake_name)
+    return matched
+
+
+def parse_wake_and_command(text: str, wake_name: str = "sunflower") -> tuple[bool, str]:
+    """Match 'hey {wake_name}' strictly and return (matched, trailing_command)."""
     if not text:
-        return False
+        return (False, "")
     norm = normalize_wake_name(wake_name)
     escaped = re.escape(norm)
     if norm == "sunflower":
-        pattern = rf"(?i)\bhey\s+(?:{escaped}|sun\s*flower)\b"
+        pattern = rf"(?i)\bhey\s+(?:{escaped}|sun\s*flower)\b[,\s.:!?-]*(.*)$"
     else:
-        pattern = rf"(?i)\bhey\s+{escaped}(?!\w)"
-    return bool(re.search(pattern, text))
+        pattern = rf"(?i)\bhey\s+{escaped}(?!\w)[,\s.:!?-]*(.*)$"
+    match = re.search(pattern, text)
+    if not match:
+        return (False, "")
+    trailing = re.sub(r"\[unk\]", " ", match.group(1) or "")
+    trailing = re.sub(r"\s+", " ", trailing).strip(" ,.!?-")
+    return (True, trailing)
 
 
 def _pcm16_level_pct(chunk: bytes) -> int:
@@ -72,9 +83,11 @@ class LocalWakeWordService:
         self,
         model_path: Path = DEFAULT_VOSK_MODEL_PATH,
         on_wake: Callable[[int, str], None] | None = None,
+        on_command: Callable[[int, str, str], dict[str, Any] | None] | None = None,
     ) -> None:
         self._model_path = Path(model_path)
         self._on_wake = on_wake
+        self._on_command = on_command
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -89,10 +102,22 @@ class LocalWakeWordService:
         self._last_phrase: str = ""
         self._last_wake_id: int = 0
         self._last_wake_at: float | None = None
+        self._last_initial_command: str = ""
+        self._last_command_id: int = 0
+        self._last_command: str = ""
+        self._last_reply: str = ""
+        self._last_tool: str = ""
+        self._last_wake_ms: int = 0
+        self._ignore_until: float = 0.0
         self._error: str | None = None
 
     def set_on_wake(self, callback: Callable[[int, str], None]) -> None:
         self._on_wake = callback
+
+    def set_on_command(
+        self, callback: Callable[[int, str, str], dict[str, Any] | None]
+    ) -> None:
+        self._on_command = callback
 
     @property
     def model_ready(self) -> bool:
@@ -138,6 +163,12 @@ class LocalWakeWordService:
                 "last_phrase": self._last_phrase,
                 "last_wake_id": self._last_wake_id,
                 "last_wake_at": self._last_wake_at,
+                "last_initial_command": self._last_initial_command,
+                "last_command_id": self._last_command_id,
+                "last_command": self._last_command,
+                "last_reply": self._last_reply,
+                "last_tool": self._last_tool,
+                "last_wake_ms": self._last_wake_ms,
                 "error": self._error,
             }
 
@@ -232,6 +263,10 @@ class LocalWakeWordService:
                     lvl = _pcm16_level_pct(data)
                     with self._lock:
                         self._mic_level = lvl
+                        ignoring = time.monotonic() < self._ignore_until
+                    if ignoring:
+                        rec.Reset()
+                        continue
 
                     if rec.AcceptWaveform(data):
                         parsed = json.loads(rec.Result() or "{}")
@@ -240,12 +275,50 @@ class LocalWakeWordService:
                         parsed = json.loads(rec.PartialResult() or "{}")
                         text = str(parsed.get("partial", "")).strip()
 
-                    if matches_local_wake(text, wake_name=wake_name):
+                    matched, trailing = parse_wake_and_command(text, wake_name=wake_name)
+                    if matched:
+                        wake_started = time.perf_counter()
+                        cmd_text = trailing
+                        if not cmd_text and self._on_command is not None:
+                            cmd_text = self._capture_local_command(
+                                audio_q, model, sample_rate, stop_event
+                            )
+
+                        # Try zero-LLM instant local execution strictly after wake.
+                        cmd_result: dict[str, Any] | None = None
+                        if cmd_text and self._on_command is not None:
+                            try:
+                                cmd_result = self._on_command(
+                                    self._last_command_id + 1, text, cmd_text
+                                )
+                            except Exception:
+                                cmd_result = None
+
+                        elapsed_ms = int((time.perf_counter() - wake_started) * 1000)
+                        if cmd_result and cmd_result.get("matched"):
+                            with self._lock:
+                                self._last_heard = text
+                                self._last_phrase = text
+                                self._last_command_id += 1
+                                self._last_command = cmd_text
+                                self._last_reply = str(cmd_result.get("reply", "Done."))
+                                self._last_tool = str(cmd_result.get("tool_name", ""))
+                                self._last_wake_ms = elapsed_ms
+                                # Suppress re-triggering on Sunflower's own chime/TTS.
+                                self._ignore_until = time.monotonic() + 0.75
+                            rec.Reset()
+                            continue
+
+                        if cmd_result and cmd_result.get("eager_executed"):
+                            cmd_text = str(cmd_result.get("remainder") or cmd_text)
+
                         with self._lock:
                             self._last_heard = text
                             self._last_wake_id += 1
                             self._last_phrase = text
+                            self._last_initial_command = cmd_text
                             self._last_wake_at = time.time()
+                            self._last_wake_ms = elapsed_ms
                             self._running = False
                             self._mic_level = 0
                             wake_id = self._last_wake_id
@@ -266,3 +339,58 @@ class LocalWakeWordService:
             with self._lock:
                 self._running = False
                 self._mic_level = 0
+
+    def _capture_local_command(
+        self,
+        audio_q: queue.Queue[bytes],
+        model: Any,
+        sample_rate: int,
+        stop_event: threading.Event,
+    ) -> str:
+        """Listen briefly on-device right after 'hey {name}' for instant zero-LLM commands."""
+        import vosk
+
+        cmd_rec = vosk.KaldiRecognizer(model, float(sample_rate))
+        cmd_rec.SetWords(False)
+        started = time.monotonic()
+        last_voice = started
+        heard_speech = False
+        best_text = ""
+
+        while not stop_event.is_set():
+            now = time.monotonic()
+            elapsed = now - started
+            # Bare "Hey Friday" hands off to LiveKit fast (~0.45s of silence).
+            if not heard_speech and elapsed >= 0.45:
+                break
+            if heard_speech and (now - last_voice) >= 0.35:
+                break
+            if elapsed >= 1.8:
+                break
+            try:
+                data = audio_q.get(timeout=0.12)
+            except queue.Empty:
+                continue
+
+            lvl = _pcm16_level_pct(data)
+            with self._lock:
+                self._mic_level = lvl
+            if lvl >= 10:
+                heard_speech = True
+                last_voice = time.monotonic()
+
+            if cmd_rec.AcceptWaveform(data):
+                text = str(json.loads(cmd_rec.Result() or "{}").get("text", "")).strip()
+                if text:
+                    best_text = (best_text + " " + text).strip()
+            else:
+                partial = str(json.loads(cmd_rec.PartialResult() or "{}").get("partial", "")).strip()
+                if partial:
+                    heard_speech = True
+                    last_voice = time.monotonic()
+                    if not best_text:
+                        best_text = partial
+        final_text = str(json.loads(cmd_rec.FinalResult() or "{}").get("text", "")).strip()
+        if final_text:
+            best_text = final_text
+        return re.sub(r"\s+", " ", best_text).strip()

@@ -9,7 +9,11 @@ from sunflower_control_api.db import create_session_factory, init_db
 from sunflower_control_api.study_repo import StudyRepository
 from sunflower_protocol import StudyPersona
 from sunflower_protocol.safety import ApprovalService, KillSwitch, SafetyGate
-from sunflower_voice_brain.agent import build_realtime_session_spec, check_live_env
+from sunflower_voice_brain.agent import (
+    build_realtime_session_spec,
+    check_live_env,
+    should_skip_greeting,
+)
 from sunflower_voice_brain.ingestion import ingest_material
 from sunflower_voice_brain.live_tools import SunflowerLiveToolkit
 from sunflower_windows_agent.dispatcher import WindowsDispatcher
@@ -184,3 +188,10 @@ def test_agent_material_endpoints_use_sandboxed_roots(tmp_path: Path):
     assert search.status_code == 200
     assert len(search.json()) == 1
     assert "Mitochondria" in search.json()[0]["chunk_text"]
+
+
+def test_should_skip_greeting_when_initial_command_or_warm_standby():
+    assert should_skip_greeting("open youtube") is True
+    assert should_skip_greeting("  explain entropy  ") is True
+    assert should_skip_greeting("", warm_standby=True) is True
+    assert should_skip_greeting("", warm_standby=False) is False
