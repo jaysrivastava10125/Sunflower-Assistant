@@ -42,11 +42,42 @@ def test_ui_console_serves_sunflower_html(tmp_path: Path):
     assert res.status_code == 200
     assert "text/html" in res.headers["content-type"]
     assert "Sunflower" in res.text
-    assert "One Voice, Every Task" in res.text
-    assert "Notes &amp; Flashcards" in res.text
-    assert "Test Mic Only" in res.text
-    assert "enableWakeBtn" in res.text
-    assert "Hey Sunflower" in res.text
+    assert "voiceRoom" in res.text
+    assert "wakeMicSelect" in res.text
+    assert "/pair/auto-local" in res.text
+    assert "bootSunflower" in res.text
+    assert "killBtn" in res.text
+    # Unified single-screen design: no separate mode tabs
+    assert 'class="tabs"' not in res.text
+
+
+def test_auto_local_pair_allows_loopback_and_blocks_proxied_requests(tmp_path: Path):
+    settings = Settings(
+        database_url=f"sqlite:///{(tmp_path / 'auto.db').as_posix()}",
+        jwt_secret="auto-jwt-secret-key-at-least-32-bytes-long",
+        pairing_code="pair-secret",
+    )
+    client = TestClient(create_app(settings))
+
+    # Proxied / remote forwarded request must be rejected with 403
+    proxied = client.post(
+        "/pair/auto-local",
+        headers={"X-Forwarded-For": "203.0.113.10"},
+        json={"device_name": "Remote", "platform": "windows"},
+    )
+    assert proxied.status_code == 403
+
+    # Direct loopback auto-pair works without sending pairing code
+    ok = client.post(
+        "/pair/auto-local",
+        json={"device_name": "Local Sunflower", "platform": "windows"},
+    )
+    assert ok.status_code == 200
+    body = ok.json()
+    assert body["access_token"]
+    assert body["device"]["platform"] == "windows"
+    headers = {"Authorization": f"Bearer {body['access_token']}"}
+    assert client.get("/devices", headers=headers).status_code == 200
 
 
 def test_study_concepts_flashcards_and_markdown_export_endpoints(tmp_path: Path):

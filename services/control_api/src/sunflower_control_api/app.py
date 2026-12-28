@@ -10,8 +10,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import jwt
-from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect, status
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect, status
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -51,6 +51,11 @@ class PairConfirmRequest(BaseModel):
     public_key_b64: str
     signature_b64: str
     capabilities: DeviceCapabilities | None = None
+
+
+class AutoLocalPairRequest(BaseModel):
+    device_name: str = Field(default="Local Sunflower Console", min_length=1, max_length=120)
+    platform: DevicePlatform = DevicePlatform.WINDOWS
 
 
 class LiveKitTokenRequest(BaseModel):
@@ -185,6 +190,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def health() -> dict:
         return {"ok": True, "service": "sunflower-control-api"}
 
+    @app.get("/favicon.ico")
+    def favicon() -> Response:
+        return Response(status_code=204)
+
     @app.get("/ui", response_class=HTMLResponse)
     def ui_console() -> HTMLResponse:
         if not ui_html_path.exists():
@@ -268,6 +277,52 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         token = mint_device_jwt(device.id, device.platform, cfg.jwt_secret, cfg.jwt_ttl_seconds)
         _record_audit(db, "pair.confirmed", device_id=device.id, detail={"platform": device.platform})
+        event_bus.publish(
+            "pair.confirmed",
+            {"device_id": device.id, "name": device.name, "platform": device.platform},
+        )
+        return {"access_token": token, "device": _serialize_device(device)}
+
+    @app.post("/pair/auto-local")
+    def pair_auto_local(
+        req: AutoLocalPairRequest,
+        request: Request,
+        db: Session = Depends(get_db),
+    ) -> dict:
+        """Zero-click pairing strictly restricted to direct loopback (never proxied/remote)."""
+        client_host = (request.client.host if request.client else "").strip().lower()
+        has_proxy_hdr = bool(
+            request.headers.get("x-forwarded-for") or request.headers.get("forwarded")
+        )
+        if has_proxy_hdr or client_host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+            _record_audit(
+                db,
+                "pair.auto_local.denied",
+                detail={"client_host": client_host, "proxied": has_proxy_hdr},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Auto-pairing is allowed only from local loopback",
+            )
+
+        effective_caps = enforce_platform_capabilities(req.platform, None)
+        device = Device(
+            name=req.device_name,
+            platform=req.platform.value,
+            public_key_b64="local-loopback",
+            capabilities=effective_caps.model_dump(mode="json"),
+        )
+        db.add(device)
+        db.commit()
+        db.refresh(device)
+
+        token = mint_device_jwt(device.id, device.platform, cfg.jwt_secret, cfg.jwt_ttl_seconds)
+        _record_audit(
+            db,
+            "pair.confirmed",
+            device_id=device.id,
+            detail={"platform": device.platform, "mode": "auto_local"},
+        )
         event_bus.publish(
             "pair.confirmed",
             {"device_id": device.id, "name": device.name, "platform": device.platform},

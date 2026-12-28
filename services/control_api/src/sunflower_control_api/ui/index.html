@@ -3,17 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sunflower — Local Control & Study Console</title>
+  <title>Sunflower</title>
   <style>
     :root {
-      --bg: #0f0d0a;
-      --panel: #191510;
-      --panel-2: #221c15;
+      --bg: #0e0c09;
+      --panel: #18140f;
+      --panel-2: #221c14;
       --border: #3a2f21;
       --text: #f7efe4;
       --muted: #b5a38d;
       --amber: #f5b301;
-      --amber-soft: #ffcf56;
+      --amber-soft: #ffd45e;
       --danger: #e2554c;
       --ok: #5bc27f;
     }
@@ -21,7 +21,7 @@
     body {
       margin: 0;
       font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at top, #231a0c 0%, var(--bg) 52%);
+      background: radial-gradient(circle at top, #271c0b 0%, var(--bg) 56%);
       color: var(--text);
       min-height: 100vh;
     }
@@ -29,571 +29,273 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 18px 28px;
+      padding: 14px 24px;
       border-bottom: 1px solid var(--border);
-      background: rgba(15, 13, 10, 0.85);
+      background: rgba(14, 12, 9, 0.88);
       backdrop-filter: blur(8px);
       position: sticky;
       top: 0;
       z-index: 10;
     }
-    .brand { display: flex; align-items: center; gap: 12px; }
-    .brand h1 { margin: 0; font-size: 20px; letter-spacing: 0.4px; }
-    .brand span { color: var(--muted); font-size: 13px; }
-    .orb-wrap { position: relative; width: 34px; height: 34px; }
-    .orb {
-      width: 34px; height: 34px; border-radius: 50%;
-      background: radial-gradient(circle at 35% 30%, #ffe699, var(--amber) 55%, #8f5c00 100%);
-      box-shadow: 0 0 22px rgba(245, 179, 1, 0.55);
-      animation: breathe 3.4s ease-in-out infinite;
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 19px; letter-spacing: 0.4px; }
+    .dot-orb {
+      width: 24px; height: 24px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #ffe699, var(--amber) 58%, #8f5c00 100%);
+      box-shadow: 0 0 14px rgba(245, 179, 1, 0.65);
     }
-    @keyframes breathe {
-      0%, 100% { transform: scale(0.94); box-shadow: 0 0 18px rgba(245, 179, 1, 0.45); }
-      50% { transform: scale(1.06); box-shadow: 0 0 34px rgba(245, 179, 1, 0.85); }
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .pill {
+      padding: 5px 11px; border-radius: 999px; font-size: 12px;
+      border: 1px solid var(--border); background: var(--panel); color: var(--muted);
     }
-    .status-pill {
-      padding: 6px 12px; border-radius: 999px; font-size: 12px;
-      border: 1px solid var(--border); background: var(--panel);
+    .pill.live { color: #b9f5cb; border-color: #2f7d4c; background: rgba(91,194,127,0.1); }
+    .pill.halted { color: #ffd0cd; border-color: var(--danger); background: rgba(226,85,76,0.14); }
+    main { max-width: 980px; margin: 0 auto; padding: 24px 18px 48px; display: flex; flex-direction: column; gap: 18px; }
+    .hero {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 32px 22px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 14px;
     }
-    main { max-width: 1120px; margin: 0 auto; padding: 24px; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
-    .tab {
-      background: var(--panel); color: var(--muted); border: 1px solid var(--border);
-      padding: 10px 16px; border-radius: 10px; cursor: pointer; font-weight: 600;
+    #voiceOrb {
+      width: 132px; height: 132px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #ffe9a8, var(--amber) 55%, #8f5c00 100%);
+      box-shadow: 0 0 36px rgba(245, 179, 1, 0.55);
+      transition: transform 0.08s ease, box-shadow 0.12s ease, opacity 0.25s ease;
     }
-    .tab.active {
-      background: rgba(245, 179, 1, 0.14); color: var(--amber-soft); border-color: var(--amber);
+    #voiceOrb.halted {
+      background: radial-gradient(circle at 35% 30%, #ffb5b0, var(--danger) 60%, #6b1d18 100%);
+      box-shadow: 0 0 32px rgba(226, 85, 76, 0.65);
     }
-    .panel { display: none; }
-    .panel.active { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
-    .card {
-      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
-      padding: 18px; display: flex; flex-direction: column; gap: 12px;
+    .hero h2 { margin: 0; font-size: 22px; color: var(--amber-soft); }
+    .muted { color: var(--muted); font-size: 13px; }
+    .controls {
+      width: 100%; max-width: 660px;
+      display: grid; gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      text-align: left;
+      margin-top: 4px;
     }
-    .card.wide { grid-column: 1 / -1; }
-    .card h2 { margin: 0; font-size: 16px; color: var(--amber-soft); }
     label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
     input, select, textarea {
       width: 100%; background: var(--panel-2); color: var(--text);
-      border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px;
+      border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px;
       font-family: inherit; font-size: 14px;
     }
-    textarea { min-height: 76px; resize: vertical; }
+    textarea { min-height: 70px; resize: vertical; }
+    .meter-wrap { width: 100%; max-width: 520px; }
+    .meter-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .meter-bg { height: 10px; background: #0b0906; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+    #micBar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--ok), var(--amber), #ff784f); transition: width 0.06s linear; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: center; }
+    .row-left { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     button {
-      background: var(--amber); color: #1a1306; border: none; border-radius: 8px;
-      padding: 9px 14px; font-weight: 700; cursor: pointer; font-size: 13px;
+      background: var(--amber); color: #1a1306; border: none; border-radius: 9px;
+      padding: 9px 15px; font-weight: 700; cursor: pointer; font-size: 13px;
     }
     button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
-    button.danger { background: var(--danger); color: white; }
+    button.danger { background: var(--danger); color: #fff; }
     button.ok { background: var(--ok); color: #091d10; }
-    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .list { display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 16px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .card h3 { margin: 0; font-size: 15px; color: var(--amber-soft); }
+    .list { display: flex; flex-direction: column; gap: 7px; max-height: 230px; overflow-y: auto; }
     .item {
-      background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
-      padding: 10px 12px; font-size: 13px; display: flex; justify-content: space-between;
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px;
+      padding: 9px 11px; font-size: 13px; display: flex; justify-content: space-between;
       align-items: center; gap: 10px;
     }
-    .badge {
-      padding: 2px 8px; border-radius: 999px; font-size: 11px;
-      border: 1px solid var(--border); color: var(--amber-soft);
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--border); color: var(--amber-soft); }
+    #approvalBanner { display: none; border-color: var(--danger); background: rgba(226,85,76,0.1); }
+    #approvalBanner.show { display: flex; }
+    #audioUnlockBanner { display: none; border-color: var(--amber); background: rgba(245,179,1,0.12); }
+    #audioUnlockBanner.show { display: flex; }
+    details.workspace {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px 16px;
     }
+    details.workspace summary {
+      cursor: pointer; font-weight: 700; color: var(--amber-soft); font-size: 14px;
+      list-style: none; display: flex; justify-content: space-between; align-items: center;
+    }
+    .ws-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); margin-top: 14px; }
+    .wide { grid-column: 1 / -1; }
     pre {
-      margin: 0; background: #0c0a07; border: 1px solid var(--border);
-      border-radius: 10px; padding: 12px; overflow-x: auto; font-size: 12px; color: #f3e4cb;
-      white-space: pre-wrap; max-height: 280px;
+      margin: 0; background: #0b0906; border: 1px solid var(--border);
+      border-radius: 9px; padding: 10px; font-size: 12px; color: #f3e4cb;
+      white-space: pre-wrap; max-height: 220px; overflow-y: auto;
     }
-    .muted { color: var(--muted); font-size: 13px; }
+    img#screenImg {
+      width: 100%; max-height: 400px; object-fit: contain;
+      border: 1px solid var(--border); border-radius: 10px; background: #0b0906; cursor: crosshair;
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
-      <div class="orb-wrap"><div class="orb"></div></div>
-      <div>
-        <h1>Sunflower</h1>
-        <span>Local Control Hub &amp; Study Mode Console</span>
-      </div>
+      <div class="dot-orb"></div>
+      <h1 id="headerTitle">Sunflower</h1>
     </div>
-    <div class="row">
-      <div id="wsStatus" class="status-pill">WS: connecting...</div>
-      <div id="authStatus" class="status-pill">Not paired</div>
+    <div class="pills">
+      <span id="pairPill" class="pill">Connecting...</span>
+      <span id="wsPill" class="pill">Events...</span>
+      <span id="agentPill" class="pill">PC Agent...</span>
     </div>
   </header>
 
   <main>
-    <div class="tabs">
-      <button class="tab active" data-tab="voice">Sunflower</button>
-      <button class="tab" data-tab="devices">Devices &amp; Pairing</button>
-      <button class="tab" data-tab="study">Notes &amp; Flashcards</button>
-      <button class="tab" data-tab="pc">PC Controls &amp; Safety</button>
-      <button class="tab" data-tab="remote">Remote Screen</button>
-      <button class="tab" data-tab="roadmap">Phase Status</button>
+    <div id="audioUnlockBanner" class="card">
+      <div class="row-left" style="justify-content:space-between;width:100%;">
+        <span class="muted" style="color:var(--text);">Click once so your browser allows speaker chime &amp; reply audio automatically.</span>
+        <button id="unlockAudioBtn">Enable Speaker Audio</button>
+      </div>
     </div>
 
-    <section id="voice" class="panel active">
-      <div class="card wide" style="align-items:center;text-align:center;padding:28px 20px;">
-        <div id="voiceOrb" style="width:128px;height:128px;border-radius:50%;background:radial-gradient(circle at 35% 30%, #ffe699, #f5b301 55%, #8f5c00 100%);box-shadow:0 0 32px rgba(245,179,1,0.55);transition:transform 0.08s ease, box-shadow 0.12s ease;margin-bottom:10px;"></div>
-        <h2 style="font-size:20px;">Sunflower — One Voice, Every Task</h2>
-        <div id="voiceState" class="muted">Talk freely, study for hours, or tell Sunflower to open tabs, search, open apps, press shortcuts, type, or control your PC.</div>
+    <div id="approvalBanner" class="card">
+      <h3>File Deletion Approval Required</h3>
+      <div id="approvalsList" class="list"></div>
+    </div>
 
-        <div style="width:100%;max-width:460px;margin-top:8px;">
-          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px;">
-            <span>Live Microphone Input Level</span>
-            <span id="micPct">0%</span>
-          </div>
-          <div style="height:12px;background:#0c0a07;border:1px solid var(--border);border-radius:999px;overflow:hidden;">
-            <div id="micBar" style="height:100%;width:0%;background:linear-gradient(90deg,#5bc27f,#f5b301,#ff784f);transition:width 0.06s linear;"></div>
-          </div>
+    <section class="hero">
+      <div id="voiceOrb"></div>
+      <h2 id="voiceState">Starting automatically...</h2>
+      <div id="wakeStatus" class="muted">Connecting to local Sunflower services...</div>
+
+      <div class="controls">
+        <div>
+          <label for="voiceRoom">Name (wake command: "Hey ...")</label>
+          <input id="voiceRoom" value="sunflower" placeholder="e.g. sunflower, friday, jarvis" />
         </div>
-
-        <div class="row" style="justify-content:center;margin-top:10px;">
-          <div style="width:185px;text-align:left;">
-            <label>Room / Wake Name ("Hey ...")</label>
-            <input id="voiceRoom" value="sunflower" placeholder="e.g. friday, jarvis" />
-          </div>
-          <div style="width:270px;text-align:left;">
-            <label>Standby Microphone (Windows Offline)</label>
-            <select id="wakeMicSelect"><option value="">Loading mics...</option></select>
-          </div>
-          <button id="enableWakeBtn">Enable "Hey Sunflower"</button>
-          <button id="testMicBtn" class="secondary">Test Mic Only</button>
-          <button id="startVoiceBtn" class="secondary">Talk Now</button>
-          <button id="muteMicBtn" class="secondary" disabled>Mute Mic</button>
-          <button id="standbyBtn" class="secondary" disabled>Back to Standby</button>
-          <button id="stopVoiceBtn" class="danger" disabled>Stop All</button>
-        </div>
-        <div id="wakeStatus" class="muted" style="margin-top:6px;">Wake word off — pick your microphone and click <strong>Enable "Hey Sunflower"</strong>. Runs offline on Windows (works in Brave, Chrome, Edge &amp; even minimized).</div>
-
-        <div id="voiceAudioHost" style="margin-top:8px;"></div>
-        <div id="voiceTranscript" class="list" style="width:100%;max-width:720px;text-align:left;margin-top:12px;">
-          <div class="muted">Live status &amp; transcripts will appear here.</div>
+        <div>
+          <label for="wakeMicSelect">Microphone</label>
+          <select id="wakeMicSelect"><option value="">Loading microphones...</option></select>
         </div>
       </div>
+
+      <div class="meter-wrap">
+        <div class="meter-head">
+          <span>Microphone Input Level</span>
+          <span id="micPct">0%</span>
+        </div>
+        <div class="meter-bg"><div id="micBar"></div></div>
+      </div>
+
+      <div class="row">
+        <button id="startVoiceBtn" class="secondary">Talk Now</button>
+        <button id="muteMicBtn" class="secondary" disabled>Mute Mic</button>
+        <button id="standbyBtn" class="secondary" disabled>Standby</button>
+        <button id="killBtn" class="danger">Kill Switch</button>
+        <button id="resetKillBtn" class="ok" style="display:none;">Reset Kill Switch</button>
+      </div>
+
+      <div id="voiceAudioHost"></div>
     </section>
 
-    <section id="devices" class="panel">
-      <div class="card">
-        <h2>Pair This Browser (Ed25519)</h2>
-        <div>
-          <label>Device Name</label>
-          <input id="devName" value="Windows Console" />
-        </div>
-        <div>
-          <label>Platform</label>
-          <select id="devPlatform">
-            <option value="windows">windows (full_control)</option>
-            <option value="android">android (full_control)</option>
-            <option value="ios">ios (view_only + app_intents)</option>
-          </select>
-        </div>
-        <div>
-          <label>Pairing Code (from .env SUNFLOWER_PAIRING_CODE)</label>
-          <input id="pairCode" placeholder="Enter pairing code from .env" />
-        </div>
-        <button id="pairBtn">Pair Device</button>
-        <div class="muted" id="pairMsg">Uses the browser's built-in Ed25519 Web Crypto or paste a token below.</div>
-      </div>
-
-      <div class="card">
-        <h2>Paired Devices</h2>
-        <div class="row">
-          <button class="secondary" id="refreshDevices">Refresh</button>
-        </div>
-        <div id="deviceList" class="list"><div class="muted">Pair first to view devices.</div></div>
-      </div>
-
-      <div class="card wide">
-        <h2>Live Event Feed (WebSocket)</h2>
-        <div id="eventLog" class="list"><div class="muted">Waiting for live events...</div></div>
-      </div>
+    <section class="card">
+      <h3>Live Transcript &amp; Activity</h3>
+      <div id="liveFeed" class="list"><div class="muted">Listening automatically — activity and speech transcripts appear here.</div></div>
     </section>
 
-    <section id="study" class="panel">
-      <div class="card">
-        <h2>Save a Long Conversation / Study Session</h2>
-        <div><label>Topic</label><input id="studyTopic" placeholder="e.g. Operating Systems — Virtual Memory" /></div>
-        <div class="row">
-          <div style="width:160px">
-            <label>Target Minutes</label>
-            <input id="studyMinutes" type="number" value="90" min="5" max="240" />
+    <details id="workspaceDrawer" class="workspace">
+      <summary>
+        <span>Remote Screen, Notes, Flashcards &amp; Devices (Auto-loaded)</span>
+        <span class="badge">Expand / Collapse</span>
+      </summary>
+      <div class="ws-grid">
+        <div class="card wide">
+          <h3>Live Windows Remote Screen</h3>
+          <img id="screenImg" alt="Live Windows screen preview" />
+          <div class="row-left">
+            <input id="remoteText" placeholder="Type text to send to Windows..." style="flex:1;min-width:200px;" />
+            <button class="secondary" id="sendRemoteTextBtn">Send Text</button>
+            <button class="secondary" id="listWinBtn">List Open Windows</button>
           </div>
+          <pre id="winListOut" style="display:none;"></pre>
         </div>
-        <button id="startStudyBtn">Start Session Log</button>
-        <div class="muted" id="activeSessionLabel">No active session.</div>
-      </div>
 
-      <div class="card">
-        <h2>Ask, Tell &amp; Learn Turn Log</h2>
-        <div class="row">
-          <select id="turnRole" style="width:130px">
-            <option value="user">user</option>
-            <option value="sunflower">sunflower</option>
-          </select>
-          <input id="turnText" placeholder="Write a question or summary..." style="flex:1" />
-          <button id="addTurnBtn">Log Turn</button>
-        </div>
-        <div><label>Rolling Summary Checkpoint</label><textarea id="rollingSummary" placeholder="Key points learned so far..."></textarea></div>
-        <div class="row">
+        <div class="card">
+          <h3>Study / Conversation Notes</h3>
+          <input id="studyTopic" placeholder="Topic (e.g. Operating Systems)" />
+          <div class="row-left">
+            <input id="studyMinutes" type="number" value="90" min="5" max="240" style="width:100px;" />
+            <button class="secondary" id="startStudyBtn">Start Log</button>
+            <button class="secondary" id="exportMdBtn">Export Notes</button>
+          </div>
+          <div class="muted" id="activeSessionLabel">No active note log.</div>
+          <textarea id="rollingSummary" placeholder="Checkpoint notes..."></textarea>
           <button class="secondary" id="saveCheckpointBtn">Save Checkpoint</button>
-          <button class="secondary" id="exportMdBtn">Export Markdown</button>
+          <pre id="exportedMd" style="display:none;"></pre>
         </div>
-        <pre id="exportedMd">Exported Markdown study notes will appear here.</pre>
-      </div>
 
-      <div class="card wide">
-        <h2>SM-2 Flashcards Due</h2>
-        <div class="row">
-          <button class="secondary" id="loadCardsBtn">Load Due Flashcards</button>
+        <div class="card">
+          <h3>SM-2 Flashcards Due</h3>
+          <div id="cardsList" class="list"><div class="muted">Loading flashcards...</div></div>
         </div>
-        <div id="cardsList" class="list"><div class="muted">No flashcards loaded yet.</div></div>
-      </div>
-    </section>
 
-    <section id="pc" class="panel">
-      <div class="card">
-        <h2>Windows Agent Connection</h2>
-        <div><label>Agent URL</label><input id="agentUrl" value="http://127.0.0.1:8001" /></div>
-        <div class="row">
-          <button class="secondary" id="agentStatusBtn">Check Agent</button>
-          <button class="danger" id="killBtn">Kill Switch</button>
-          <button class="ok" id="resetKillBtn">Reset</button>
-        </div>
-        <pre id="agentStatusOut">Click "Check Agent" after starting the local Windows agent.</pre>
-      </div>
-
-      <div class="card">
-        <h2>Run Tool / Queue Approval</h2>
-        <div>
-          <label>Tool Name</label>
-          <select id="toolName">
-            <option value="windows.open_url">windows.open_url (instant)</option>
-            <option value="windows.search_web">windows.search_web (instant)</option>
-            <option value="windows.open_allowed_app">windows.open_allowed_app (instant)</option>
-            <option value="windows.press_hotkey">windows.press_hotkey (instant)</option>
-            <option value="windows.type_text">windows.type_text (instant)</option>
-            <option value="windows.get_system_info">windows.get_system_info (instant)</option>
-            <option value="windows.list_windows">windows.list_windows (instant)</option>
-            <option value="windows.get_clipboard">windows.get_clipboard (instant)</option>
-            <option value="windows.set_clipboard">windows.set_clipboard (instant)</option>
-            <option value="windows.delete_file">windows.delete_file (approval required)</option>
-            <option value="windows.run_shell">windows.run_shell (instant, deletes blocked)</option>
-          </select>
-        </div>
-        <div><label>Args (JSON)</label><input id="toolArgs" value='{}' /></div>
-        <button id="execToolBtn">Execute Tool</button>
-        <pre id="execOut"></pre>
-      </div>
-
-      <div class="card wide">
-        <h2>Pending Approvals</h2>
-        <div class="row"><button class="secondary" id="refreshApprovalsBtn">Refresh Approvals</button></div>
-        <div id="approvalsList" class="list"><div class="muted">No pending approvals.</div></div>
-      </div>
-    </section>
-
-    <section id="remote" class="panel">
-      <div class="card wide">
-        <h2>Windows Remote Screen Viewer (Phase 3)</h2>
-        <div class="row">
-          <button id="startStreamBtn">Start Stream</button>
-          <button class="secondary" id="stopStreamBtn">Stop Stream</button>
-          <button class="secondary" id="listWinBtn">List Open Windows</button>
-          <span class="muted">Click inside the screen when SUNFLOWER_REMOTE_CONTROL=true to send a remote click.</span>
-        </div>
-        <img id="screenImg" alt="Windows remote stream" style="width:100%;max-height:520px;object-fit:contain;border:1px solid var(--border);border-radius:10px;background:#0c0a07;cursor:crosshair;" />
-        <div class="row">
-          <input id="remoteText" placeholder="Type text to send remotely..." style="flex:1" />
-          <button class="secondary" id="sendRemoteTextBtn">Send Text</button>
-        </div>
-        <pre id="winListOut"></pre>
-      </div>
-    </section>
-
-    <section id="roadmap" class="panel">
-      <div class="card wide">
-        <h2>Sunflower Phase Readiness</h2>
-        <div class="list">
-          <div class="item"><span>Core Backend, Safety Gate, Pairing &amp; Study Engine</span><span class="badge">Done</span></div>
-          <div class="item"><span>Phase 1 — Live Control Hub &amp; Local Web Console (0 downloads)</span><span class="badge">Active</span></div>
-          <div class="item"><span>Phase 2 — Live Human-Like Voice &amp; PDF Study Mode (Gemini Live + LiveKit)</span><span class="badge">Awaiting Download Gate #1 (D:)</span></div>
-          <div class="item"><span>Phase 3 — Windows Remote Desktop Stream &amp; Tray Kill Switch</span><span class="badge">Awaiting Download Gate #2 (D:)</span></div>
-          <div class="item"><span>Phase 4 — Flutter App (Windows + Android) &amp; Bidirectional Control</span><span class="badge">Awaiting Download Gate #3 (D:)</span></div>
-          <div class="item"><span>Phase 5 — iOS Companion (view-only + Shortcuts) &amp; 24/7 Cloud Hosting</span><span class="badge">Mac/CI + VPS</span></div>
+        <div class="card wide">
+          <h3>Paired Devices</h3>
+          <div id="deviceList" class="list"><div class="muted">Loading devices...</div></div>
         </div>
       </div>
-    </section>
+    </details>
   </main>
 
   <script src="/ui/vendor/livekit-client.umd.min.js"></script>
   <script>
-    let jwtToken = localStorage.getItem("sunflower_jwt") || "";
-    let activeSessionId = localStorage.getItem("sunflower_session") || "";
-
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-    const headers = () => jwtToken ? { "Authorization": `Bearer ${jwtToken}`, "Content-Type": "application/json" } : { "Content-Type": "application/json" };
 
-    document.querySelectorAll(".tab").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
-        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
-        btn.classList.add("active");
-        $(btn.dataset.tab).classList.add("active");
-      });
-    });
+    const AGENT_URL = `${location.protocol}//${location.hostname}:8001`;
+    const STORAGE_JWT = "sunflower_jwt";
+    const STORAGE_NAME = "sunflower_wake_name";
+    const STORAGE_MIC = "sunflower_mic_index";
+    const STORAGE_SESSION = "sunflower_session";
 
-    function updateAuthBadge() {
-      $("authStatus").textContent = jwtToken ? "Paired (JWT saved)" : "Not paired";
-    }
-    updateAuthBadge();
-
-    function connectWs() {
-      const proto = location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${proto}://${location.host}/ws/events`);
-      ws.onopen = () => { $("wsStatus").textContent = "WS: live"; };
-      ws.onclose = () => { $("wsStatus").textContent = "WS: offline"; setTimeout(connectWs, 3000); };
-      ws.onmessage = (ev) => {
-        const data = JSON.parse(ev.data);
-        const log = $("eventLog");
-        if (log.querySelector(".muted")) log.innerHTML = "";
-        const row = document.createElement("div");
-        row.className = "item";
-        row.innerHTML = `<span><strong>${esc(data.type)}</strong> ${esc(JSON.stringify(data.payload))}</span><span class="badge">${esc((data.ts || "").slice(11,19))}</span>`;
-        log.prepend(row);
-      };
-    }
-    connectWs();
-
-    function bufToB64(buf) {
-      return btoa(String.fromCharCode(...new Uint8Array(buf)));
-    }
-
-    $("pairBtn").addEventListener("click", async () => {
-      try {
-        const kp = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
-        const pubRaw = await crypto.subtle.exportKey("raw", kp.publicKey);
-        const chRes = await fetch("/pair/challenge", { method: "POST" });
-        const ch = await chRes.json();
-        const sigBuf = await crypto.subtle.sign({ name: "Ed25519" }, kp.privateKey, new TextEncoder().encode(ch.nonce));
-        const res = await fetch("/pair/confirm", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            challenge_id: ch.challenge_id,
-            pairing_code: $("pairCode").value.trim(),
-            device_name: $("devName").value.trim(),
-            platform: $("devPlatform").value,
-            public_key_b64: bufToB64(pubRaw),
-            signature_b64: bufToB64(sigBuf),
-          }),
-        });
-        const body = await res.json();
-        if (!res.ok) throw new Error(body.detail || "Pairing failed");
-        jwtToken = body.access_token;
-        localStorage.setItem("sunflower_jwt", jwtToken);
-        updateAuthBadge();
-        $("pairMsg").textContent = `Paired as ${body.device.name} (${body.device.capabilities.screen_mode}).`;
-        loadDevices();
-      } catch (err) {
-        $("pairMsg").textContent = `Error: ${err.message}`;
-      }
-    });
-
-    async function loadDevices() {
-      if (!jwtToken) return;
-      const res = await fetch("/devices", { headers: headers() });
-      const list = $("deviceList");
-      if (!res.ok) { list.innerHTML = `<div class="muted">Auth error (${res.status})</div>`; return; }
-      const devs = await res.json();
-      list.innerHTML = devs.length ? "" : `<div class="muted">No active devices.</div>`;
-      devs.forEach((d) => {
-        const row = document.createElement("div");
-        row.className = "item";
-        row.innerHTML = `<span><strong>${esc(d.name)}</strong> (${esc(d.platform)}) <span class="badge">${esc(d.capabilities.screen_mode)}</span></span>`;
-        const rev = document.createElement("button");
-        rev.className = "danger"; rev.textContent = "Revoke";
-        rev.onclick = async () => { await fetch(`/devices/${d.id}`, { method: "DELETE", headers: headers() }); loadDevices(); };
-        row.appendChild(rev);
-        list.appendChild(row);
-      });
-    }
-    $("refreshDevices").addEventListener("click", loadDevices);
-
-    $("startStudyBtn").addEventListener("click", async () => {
-      const res = await fetch("/study/sessions", {
-        method: "POST", headers: headers(),
-        body: JSON.stringify({
-          topic: $("studyTopic").value.trim() || "Sunflower Session",
-          persona: "classic",
-          planned_minutes: Number($("studyMinutes").value) || 90,
-        }),
-      });
-      const body = await res.json();
-      if (res.ok) {
-        activeSessionId = body.id;
-        localStorage.setItem("sunflower_session", activeSessionId);
-        $("activeSessionLabel").textContent = `Active: ${body.topic} (${body.persona}, ${body.planned_minutes}m) — ID ${body.id.slice(0,8)}`;
-      }
-    });
-
-    $("addTurnBtn").addEventListener("click", async () => {
-      if (!activeSessionId) return;
-      await fetch(`/study/sessions/${activeSessionId}/turns`, {
-        method: "POST", headers: headers(),
-        body: JSON.stringify({ role: $("turnRole").value, text_transcript: $("turnText").value.trim() }),
-      });
-      $("turnText").value = "";
-    });
-
-    $("saveCheckpointBtn").addEventListener("click", async () => {
-      if (!activeSessionId) return;
-      await fetch(`/study/sessions/${activeSessionId}/checkpoint`, {
-        method: "POST", headers: headers(),
-        body: JSON.stringify({ rolling_summary: $("rollingSummary").value, current_beat: "explain" }),
-      });
-    });
-
-    $("exportMdBtn").addEventListener("click", async () => {
-      if (!activeSessionId) return;
-      const res = await fetch(`/study/sessions/${activeSessionId}/export`, { headers: headers() });
-      const body = await res.json();
-      $("exportedMd").textContent = body.markdown || JSON.stringify(body, null, 2);
-    });
-
-    $("loadCardsBtn").addEventListener("click", async () => {
-      const res = await fetch("/study/flashcards/due", { headers: headers() });
-      const cards = res.ok ? await res.json() : [];
-      const wrap = $("cardsList");
-      wrap.innerHTML = cards.length ? "" : `<div class="muted">No due flashcards right now.</div>`;
-      cards.forEach((c) => {
-        const row = document.createElement("div");
-        row.className = "item";
-        row.innerHTML = `<span><strong>Q:</strong> ${esc(c.front)} <span class="muted">→ A: ${esc(c.back)}</span></span>`;
-        const ok = document.createElement("button");
-        ok.className = "ok"; ok.textContent = "Got It (5)";
-        ok.onclick = async () => {
-          await fetch(`/study/flashcards/${c.id}/review`, { method: "POST", headers: headers(), body: JSON.stringify({ quality: 5 }) });
-          $("loadCardsBtn").click();
-        };
-        row.appendChild(ok);
-        wrap.appendChild(row);
-      });
-    });
-
-    const aUrl = () => $("agentUrl").value.replace(/\/$/, "");
-    $("agentStatusBtn").addEventListener("click", async () => {
-      try {
-        const r = await fetch(`${aUrl()}/agent/status`);
-        $("agentStatusOut").textContent = JSON.stringify(await r.json(), null, 2);
-      } catch (e) { $("agentStatusOut").textContent = `Offline: ${e.message}`; }
-    });
-    $("killBtn").addEventListener("click", async () => {
-      const r = await fetch(`${aUrl()}/agent/kill`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "console stop" }) });
-      $("agentStatusOut").textContent = JSON.stringify(await r.json(), null, 2);
-    });
-    $("resetKillBtn").addEventListener("click", async () => {
-      const r = await fetch(`${aUrl()}/agent/reset`, { method: "POST" });
-      $("agentStatusOut").textContent = JSON.stringify(await r.json(), null, 2);
-    });
-    $("execToolBtn").addEventListener("click", async () => {
-      const r = await fetch(`${aUrl()}/agent/execute`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          call_id: crypto.randomUUID(),
-          device_id: "windows-local",
-          tool_name: $("toolName").value,
-          args: JSON.parse($("toolArgs").value || "{}"),
-          requested_at: new Date().toISOString(),
-        }),
-      });
-      $("execOut").textContent = JSON.stringify(await r.json(), null, 2);
-      refreshApprovals();
-    });
-    async function refreshApprovals() {
-      try {
-        const r = await fetch(`${aUrl()}/agent/approvals`);
-        const items = await r.json();
-        const wrap = $("approvalsList");
-        wrap.innerHTML = items.length ? "" : `<div class="muted">No pending approvals.</div>`;
-        items.forEach((p) => {
-          const row = document.createElement("div");
-          row.className = "item";
-          row.innerHTML = `<span><strong>${esc(p.tool_name)}</strong> <span class="badge">${esc(p.risk_tier)}</span> ${esc(JSON.stringify(p.args))}</span>`;
-          const btns = document.createElement("div");
-          btns.className = "row";
-          const a = document.createElement("button"); a.className = "ok"; a.textContent = "Approve";
-          a.onclick = async () => { const res = await fetch(`${aUrl()}/agent/approvals/${p.request_id}/approve`, { method: "POST" }); $("execOut").textContent = JSON.stringify(await res.json(), null, 2); refreshApprovals(); };
-          const d = document.createElement("button"); d.className = "danger"; d.textContent = "Deny";
-          d.onclick = async () => { await fetch(`${aUrl()}/agent/approvals/${p.request_id}/deny`, { method: "POST" }); refreshApprovals(); };
-          btns.append(a, d); row.appendChild(btns); wrap.appendChild(row);
-        });
-      } catch {}
-    }
-    $("refreshApprovalsBtn").addEventListener("click", refreshApprovals);
-
-    let screenWs = null;
-    $("startStreamBtn").addEventListener("click", () => {
-      if (screenWs) screenWs.close();
-      const wsUrl = aUrl().replace(/^http/, "ws") + "/agent/screen/ws?monitor=1&fps=4&max_width=1024";
-      screenWs = new WebSocket(wsUrl);
-      screenWs.binaryType = "blob";
-      screenWs.onmessage = (ev) => {
-        const prev = $("screenImg").dataset.blobUrl;
-        const nextUrl = URL.createObjectURL(ev.data);
-        $("screenImg").src = nextUrl;
-        $("screenImg").dataset.blobUrl = nextUrl;
-        if (prev) URL.revokeObjectURL(prev);
-      };
-    });
-    $("stopStreamBtn").addEventListener("click", () => {
-      if (screenWs) { screenWs.close(); screenWs = null; }
-    });
-    $("screenImg").addEventListener("click", async (ev) => {
-      const rect = ev.target.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const x = (ev.clientX - rect.left) / rect.width;
-      const y = (ev.clientY - rect.top) / rect.height;
-      const r = await fetch(`${aUrl()}/agent/remote/input`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "click", x, y, button: "left" }),
-      });
-      $("winListOut").textContent = JSON.stringify(await r.json(), null, 2);
-    });
-    $("sendRemoteTextBtn").addEventListener("click", async () => {
-      const r = await fetch(`${aUrl()}/agent/remote/input`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "text", text: $("remoteText").value }),
-      });
-      $("winListOut").textContent = JSON.stringify(await r.json(), null, 2);
-      $("remoteText").value = "";
-    });
-    $("listWinBtn").addEventListener("click", async () => {
-      const r = await fetch(`${aUrl()}/agent/windows`);
-      $("winListOut").textContent = JSON.stringify(await r.json(), null, 2);
-    });
-
-    // --- Live Microphone Meter, "Hey Sunflower" Wake Word & LiveKit Voice ---
+    let jwtToken = localStorage.getItem(STORAGE_JWT) || "";
+    let activeSessionId = localStorage.getItem(STORAGE_SESSION) || "";
     let micStream = null;
     let audioCtx = null;
     let meterRaf = null;
     let lkRoom = null;
     let micMuted = false;
-    let wakeEnabled = false;
     let inLiveCall = false;
     let wakeWs = null;
     let wakeWaking = false;
+    let screenWs = null;
+    let killEngaged = false;
     let usingLocalVosk = false;
     let wakeRec = null;
     let wakeRestartTimer = null;
+
+    // Restore saved Name immediately
+    const savedName = localStorage.getItem(STORAGE_NAME);
+    if (savedName) $("voiceRoom").value = savedName;
+
+    const headers = () => jwtToken
+      ? { "Authorization": `Bearer ${jwtToken}`, "Content-Type": "application/json" }
+      : { "Content-Type": "application/json" };
 
     function currentWakeName() {
       const raw = ($("voiceRoom").value || "").trim().toLowerCase().replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
       return raw || "sunflower";
     }
 
+    function displayWakeName() {
+      return currentWakeName().split(" ").map((w) => w ? w[0].toUpperCase() + w.slice(1) : "").join(" ");
+    }
+
     function displayWakePhrase() {
-      const words = currentWakeName().split(" ").map((w) => w ? w[0].toUpperCase() + w.slice(1) : "");
-      return `Hey ${words.join(" ")}`;
+      return `Hey ${displayWakeName()}`;
     }
 
     function escapeRegex(str) {
@@ -607,131 +309,41 @@
       return new RegExp(`(?:^|\\b)hey\\s*[,!]?\\s*${namePart}(?!\\w)[,!.:;\\s]*${suffix}`, "i");
     }
 
-    function syncWakeLabels() {
-      const phrase = displayWakePhrase();
-      $("enableWakeBtn").textContent = wakeEnabled ? `Listening for "${phrase}"` : `Enable "${phrase}"`;
-      if (!wakeEnabled && !inLiveCall) {
-        $("wakeStatus").textContent = `Wake word off — pick your microphone and click Enable "${phrase}". Runs offline on Windows (ignores all speech before wake).`;
-      }
+    function addFeed(label, text) {
+      const host = $("liveFeed");
+      if (host.querySelector(".muted")) host.innerHTML = "";
+      const row = document.createElement("div");
+      row.className = "item";
+      const now = new Date().toTimeString().slice(0, 8);
+      row.innerHTML = `<span><strong>${esc(label)}:</strong> ${esc(text)}</span><span class="badge">${esc(now)}</span>`;
+      host.prepend(row);
+      while (host.children.length > 60) host.removeChild(host.lastChild);
     }
-    syncWakeLabels();
 
-    async function loadWakeMicrophones() {
-      const sel = $("wakeMicSelect");
-      if (!sel) return;
-      try {
-        const res = await fetch(`${aUrl()}/agent/wake/devices`);
-        const devs = await res.json();
-        sel.innerHTML = "";
-        const defOpt = document.createElement("option");
-        defOpt.value = "";
-        defOpt.textContent = "System Default Microphone";
-        sel.appendChild(defOpt);
-        let autoPicked = false;
-        devs.forEach((d) => {
-          const opt = document.createElement("option");
-          opt.value = String(d.index);
-          opt.textContent = `${d.name}${d.is_default ? " (default)" : ""}`;
-          // Prefer real headset or laptop mic over virtual Camo mic
-          if (!autoPicked && /headset|microphone array/i.test(d.name)) {
-            opt.selected = true;
-            autoPicked = true;
-          }
-          sel.appendChild(opt);
-        });
-      } catch {
-        sel.innerHTML = '<option value="">Windows agent offline</option>';
-      }
+    function syncTitle() {
+      $("headerTitle").textContent = displayWakeName();
+      document.title = `${displayWakeName()} — Sunflower`;
     }
-    loadWakeMicrophones();
+    syncTitle();
 
     function applyMeterVisual(pct) {
       $("micBar").style.width = `${pct}%`;
       $("micPct").textContent = `${pct}%`;
-      const scale = 1 + (pct / 100) * 0.22;
-      $("voiceOrb").style.transform = `scale(${scale.toFixed(3)})`;
-      $("voiceOrb").style.boxShadow = `0 0 ${28 + pct * 0.55}px rgba(245,179,1,${(0.45 + pct / 200).toFixed(2)})`;
-    }
-
-    function stopWakeWs() {
-      if (wakeWs) {
-        const old = wakeWs;
-        wakeWs = null;
-        try { old.close(); } catch {}
+      if (!killEngaged) {
+        const scale = 1 + (pct / 100) * 0.2;
+        $("voiceOrb").style.transform = `scale(${scale.toFixed(3)})`;
+        $("voiceOrb").style.boxShadow = `0 0 ${28 + pct * 0.55}px rgba(245,179,1,${(0.45 + pct / 200).toFixed(2)})`;
       }
-    }
-
-    function selectedWakeDeviceIndex() {
-      const val = $("wakeMicSelect").value;
-      return val === "" ? null : Number(val);
-    }
-
-    async function stopLocalVoskWake() {
-      stopWakeWs();
-      try {
-        await fetch(`${aUrl()}/agent/wake/stop`, { method: "POST" });
-      } catch {}
-    }
-
-    async function startLocalVoskWake() {
-      stopWakeRecognition();
-      stopWakeWs();
-      const wname = currentWakeName();
-      const wphrase = displayWakePhrase();
-      const stRes = await fetch(`${aUrl()}/agent/wake/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ device_index: selectedWakeDeviceIndex(), wake_name: wname }),
-      });
-      const st = await stRes.json();
-      if (!stRes.ok || !st.model_ready) {
-        usingLocalVosk = false;
-        return false;
-      }
-      usingLocalVosk = true;
-      $("wakeStatus").textContent = `Offline Windows standby active (${st.device_name || "mic"}) — say "${wphrase}"!`;
-      $("voiceState").textContent = `Waiting quietly — say "${wphrase}" anytime.`;
-      $("voiceOrb").style.opacity = "0.78";
-
-      const wsUrl = aUrl().replace(/^http/, "ws") + "/agent/wake/ws";
-      wakeWs = new WebSocket(wsUrl);
-      wakeWs.onmessage = async (ev) => {
-        if (!wakeEnabled || inLiveCall || wakeWaking) return;
-        const msg = JSON.parse(ev.data);
-        if (msg.type === "wake.status") {
-          applyMeterVisual(msg.mic_level || 0);
-          if (msg.error) {
-            $("wakeStatus").textContent = `Wake mic error: ${msg.error}`;
-          } else if (msg.running) {
-            const dev = msg.device_name ? ` on ${msg.device_name}` : "";
-            $("wakeStatus").textContent = `Standby locked${dev} — ignoring all speech until you say "${displayWakePhrase()}" (offline, nothing sent to AI).`;
-          }
-        } else if (msg.type === "wake.detected") {
-          wakeWaking = true;
-          stopWakeWs();
-          applyMeterVisual(0);
-          playWakeChime();
-          $("voiceState").textContent = `Heard "${displayWakePhrase()}" — waking up and waiting for your command...`;
-          $("wakeStatus").textContent = `Active — listening for your command (say "go to sleep" to return to standby).`;
-          addVoiceLine("Wake", `Detected offline: "${msg.phrase || wphrase}"`);
-          await new Promise((r) => setTimeout(r, 150));
-          try {
-            await connectLiveVoice("");
-          } catch (err) {
-            $("voiceState").textContent = `Voice error: ${err.message}`;
-            addVoiceLine("Error", err.message);
-          } finally {
-            wakeWaking = false;
-          }
-        }
-      };
-      return true;
     }
 
     function playWakeChime() {
       try {
         const Ctx = window.AudioContext || window.webkitAudioContext;
         const ctx = new Ctx();
+        if (ctx.state === "suspended") {
+          $("audioUnlockBanner").classList.add("show");
+          return;
+        }
         const now = ctx.currentTime;
         [523.25, 783.99].forEach((freq, i) => {
           const osc = ctx.createOscillator();
@@ -750,131 +362,256 @@
       } catch {}
     }
 
+    $("unlockAudioBtn").addEventListener("click", async () => {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new Ctx();
+        await ctx.resume();
+        ctx.close().catch(() => {});
+      } catch {}
+      $("audioUnlockBanner").classList.remove("show");
+      playWakeChime();
+    });
+
+    // --- Auto-Pairing on Localhost (Zero Clicks) ---
+    async function ensureLocalPaired() {
+      if (jwtToken) {
+        try {
+          const check = await fetch("/devices", { headers: headers() });
+          if (check.ok) {
+            $("pairPill").textContent = "Paired";
+            $("pairPill").className = "pill live";
+            return true;
+          }
+        } catch {}
+      }
+      const res = await fetch("/pair/auto-local", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device_name: `${displayWakeName()} Browser`, platform: "windows" }),
+      });
+      if (!res.ok) {
+        $("pairPill").textContent = "Pairing error";
+        throw new Error(`Auto-pair failed (${res.status})`);
+      }
+      const body = await res.json();
+      jwtToken = body.access_token;
+      localStorage.setItem(STORAGE_JWT, jwtToken);
+      $("pairPill").textContent = "Paired";
+      $("pairPill").className = "pill live";
+      addFeed("System", `Auto-paired locally as ${body.device.name}.`);
+      return true;
+    }
+
+    // --- WebSocket Event Feed (Auto-Reconnect) ---
+    function connectEventWs() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      const ws = new WebSocket(`${proto}://${location.host}/ws/events`);
+      ws.onopen = () => { $("wsPill").textContent = "Events live"; $("wsPill").className = "pill live"; };
+      ws.onclose = () => { $("wsPill").textContent = "Events offline"; $("wsPill").className = "pill"; setTimeout(connectEventWs, 2500); };
+      ws.onmessage = (ev) => {
+        try {
+          const data = JSON.parse(ev.data);
+          addFeed(data.type, JSON.stringify(data.payload));
+          loadDevices();
+        } catch {}
+      };
+    }
+
+    // --- Microphone Selection (Saved & Smart Default) ---
+    async function loadMicrophones() {
+      const sel = $("wakeMicSelect");
+      const savedMic = localStorage.getItem(STORAGE_MIC);
+      try {
+        const res = await fetch(`${AGENT_URL}/agent/wake/devices`);
+        const devs = await res.json();
+        sel.innerHTML = "";
+        const defOpt = document.createElement("option");
+        defOpt.value = "";
+        defOpt.textContent = "System Default Microphone";
+        sel.appendChild(defOpt);
+        let autoPicked = false;
+        devs.forEach((d) => {
+          const opt = document.createElement("option");
+          opt.value = String(d.index);
+          opt.textContent = `${d.name}${d.is_default ? " (default)" : ""}`;
+          if (savedMic !== null && savedMic === String(d.index)) {
+            opt.selected = true;
+            autoPicked = true;
+          } else if (!autoPicked && savedMic === null && /headset|microphone array/i.test(d.name)) {
+            opt.selected = true;
+            autoPicked = true;
+          }
+          sel.appendChild(opt);
+        });
+      } catch {
+        sel.innerHTML = '<option value="">Windows agent offline</option>';
+      }
+    }
+
+    function selectedMicIndex() {
+      const val = $("wakeMicSelect").value;
+      return val === "" ? null : Number(val);
+    }
+
+    // --- Local Mic Level Meter (Live Call) ---
+    function stopMicMeter() {
+      if (meterRaf) { cancelAnimationFrame(meterRaf); meterRaf = null; }
+      if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+      if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+      applyMeterVisual(0);
+    }
+
+    async function startMicMeter(existingStream = null) {
+      stopMicMeter();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+      micStream = existingStream || await navigator.mediaDevices.getUserMedia({ audio: true });
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new Ctx();
+      if (audioCtx.state === "suspended") await audioCtx.resume();
+      const src = audioCtx.createMediaStreamSource(micStream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        analyser.getByteTimeDomainData(buf);
+        let peak = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const v = Math.abs(buf[i] - 128) / 128;
+          if (v > peak) peak = v;
+        }
+        applyMeterVisual(Math.min(100, Math.round(peak * 180)));
+        meterRaf = requestAnimationFrame(tick);
+      };
+      tick();
+    }
+
+    // --- Offline Vosk Standby ("Hey {name}") ---
     function stopWakeRecognition() {
       if (wakeRestartTimer) { clearTimeout(wakeRestartTimer); wakeRestartTimer = null; }
       if (wakeRec) {
-        const r = wakeRec;
-        wakeRec = null;
-        r.onend = null;
-        r.onerror = null;
-        r.onresult = null;
+        const r = wakeRec; wakeRec = null;
+        r.onend = null; r.onerror = null; r.onresult = null;
         try { r.abort(); } catch {}
       }
     }
 
-    function scheduleWakeRestart(delayMs = 300) {
-      if (!wakeEnabled || inLiveCall || wakeWaking) return;
-      if (wakeRestartTimer) clearTimeout(wakeRestartTimer);
-      wakeRestartTimer = setTimeout(() => {
-        if (wakeEnabled && !inLiveCall && !wakeWaking) startWakeRecognition();
-      }, delayMs);
+    function stopWakeWs() {
+      if (wakeWs) { const old = wakeWs; wakeWs = null; try { old.close(); } catch {} }
     }
 
-    function startWakeRecognition() {
+    async function stopLocalVoskWake() {
+      stopWakeWs();
+      try { await fetch(`${AGENT_URL}/agent/wake/stop`, { method: "POST" }); } catch {}
+    }
+
+    function startBrowserWakeFallback() {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) {
-        $("wakeStatus").textContent = "Browser SpeechRecognition is not available here — use Chrome or Edge for 'Hey Sunflower' wake word.";
-        return false;
-      }
+      if (!SR || killEngaged || inLiveCall) return;
       stopWakeRecognition();
       const rec = new SR();
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.lang = "en-IN";
+      rec.continuous = true; rec.interimResults = true; rec.lang = "en-IN";
       rec.onresult = async (ev) => {
-        if (!wakeEnabled || inLiveCall || wakeWaking) return;
+        if (killEngaged || inLiveCall || wakeWaking) return;
         let snippet = "";
-        for (let i = ev.resultIndex; i < ev.results.length; i++) {
-          snippet += ev.results[i][0].transcript + " ";
-        }
-        snippet = snippet.trim();
+        for (let i = ev.resultIndex; i < ev.results.length; i++) snippet += ev.results[i][0].transcript + " ";
         const rx = buildWakeRegex();
-        const phrase = displayWakePhrase();
-        if (snippet && rx.test(snippet)) {
-          $("wakeStatus").textContent = `Heard "${phrase}"!`;
-        }
-        const m = rx.exec(snippet);
+        const m = rx.exec(snippet.trim());
         if (m) {
           wakeWaking = true;
-          const trailing = snippet.slice(m.index + m[0].length).replace(/^[,!.?:\s]+/, "").trim();
           stopWakeRecognition();
           playWakeChime();
-          $("voiceState").textContent = `Heard "${phrase}" — waking up and waiting for your command...`;
-          $("wakeStatus").textContent = `Active — listening for your command (say "go to sleep" to return to standby).`;
-          addVoiceLine("Wake", trailing ? `${phrase} -> "${trailing}"` : `${phrase} detected!`);
-          // Short pause so Windows releases the microphone cleanly to LiveKit
+          const trailing = snippet.slice(m.index + m[0].length).replace(/^[,!.?:\s]+/, "").trim();
           await new Promise((r) => setTimeout(r, 180));
-          try {
-            await connectLiveVoice(trailing);
-          } finally {
-            wakeWaking = false;
-          }
+          try { await connectLiveVoice(trailing); } finally { wakeWaking = false; }
         }
-      };
-      rec.onerror = (ev) => {
-        if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
-          wakeEnabled = false;
-          $("enableWakeBtn").textContent = 'Enable "Hey Sunflower"';
-          $("wakeStatus").textContent = `Microphone permission blocked (${ev.error}). Allow mic access and click Enable again.`;
-          stopWakeRecognition();
-          return;
-        }
-        scheduleWakeRestart(400);
       };
       rec.onend = () => {
-        scheduleWakeRestart(250);
+        if (!killEngaged && !inLiveCall && !wakeWaking && !usingLocalVosk) {
+          wakeRestartTimer = setTimeout(startBrowserWakeFallback, 300);
+        }
       };
+      try { rec.start(); wakeRec = rec; } catch {}
+    }
+
+    async function startStandby() {
+      if (killEngaged || inLiveCall) return;
+      stopWakeRecognition();
+      stopWakeWs();
+      const wname = currentWakeName();
+      const wphrase = displayWakePhrase();
       try {
-        rec.start();
-        wakeRec = rec;
-        $("wakeStatus").textContent = 'Standby listening for "Hey Sunflower"... (0 cloud cost while waiting)';
-        $("voiceState").textContent = 'Waiting quietly — say "Hey Sunflower" anytime.';
+        const res = await fetch(`${AGENT_URL}/agent/wake/start`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ device_index: selectedMicIndex(), wake_name: wname }),
+        });
+        const st = await res.json();
+        if (!res.ok || !st.model_ready) throw new Error(st.error || "Vosk unavailable");
+        usingLocalVosk = true;
         $("voiceOrb").style.opacity = "0.78";
-        return true;
+        $("voiceState").textContent = `Waiting for "${wphrase}"`;
+        $("wakeStatus").textContent = `Standby locked — ignoring all speech until you say "${wphrase}" (offline, nothing sent to AI).`;
+        $("standbyBtn").disabled = true;
+
+        wakeWs = new WebSocket(`${AGENT_URL.replace(/^http/, "ws")}/agent/wake/ws`);
+        wakeWs.onmessage = async (ev) => {
+          if (killEngaged || inLiveCall || wakeWaking) return;
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "wake.status") {
+            applyMeterVisual(msg.mic_level || 0);
+            if (msg.error) $("wakeStatus").textContent = `Mic error: ${msg.error}`;
+          } else if (msg.type === "wake.detected") {
+            wakeWaking = true;
+            stopWakeWs();
+            applyMeterVisual(0);
+            playWakeChime();
+            addFeed("Wake", `Heard "${displayWakePhrase()}"`);
+            $("voiceState").textContent = `Waking up — listening for your command...`;
+            await new Promise((r) => setTimeout(r, 150));
+            try {
+              await connectLiveVoice("");
+            } catch (err) {
+              addFeed("Error", err.message);
+              $("voiceState").textContent = `Error: ${err.message}`;
+            } finally {
+              wakeWaking = false;
+            }
+          }
+        };
       } catch (err) {
-        scheduleWakeRestart(500);
-        return false;
+        usingLocalVosk = false;
+        $("wakeStatus").textContent = `Fallback standby active (${err.message}).`;
+        startBrowserWakeFallback();
       }
     }
 
     async function returnToStandby() {
       inLiveCall = false;
       if (lkRoom) {
-        const room = lkRoom;
-        lkRoom = null;
-        try { await room.disconnect(); } catch {}
+        const old = lkRoom; lkRoom = null;
+        try { await old.disconnect(); } catch {}
       }
       stopMicMeter();
       $("voiceAudioHost").innerHTML = "";
       $("muteMicBtn").disabled = true;
       $("standbyBtn").disabled = true;
-      if (wakeEnabled) {
-        $("stopVoiceBtn").disabled = false;
-        setTimeout(async () => {
-          const ok = await startLocalVoskWake().catch(() => false);
-          if (!ok) startWakeRecognition();
-        }, 400);
-      } else {
-        await stopLocalVoskWake();
-        $("stopVoiceBtn").disabled = true;
-        $("voiceState").textContent = "Stopped.";
-        $("voiceOrb").style.opacity = "1";
+      if (!killEngaged) {
+        setTimeout(() => startStandby(), 350);
       }
     }
 
     async function connectLiveVoice(initialCommand = "") {
-      if (!jwtToken) {
-        throw new Error("Pair this browser first in the Devices & Pairing tab (using SUNFLOWER_PAIRING_CODE from .env).");
-      }
-      if (!window.LivekitClient || !window.LivekitClient.Room) {
-        throw new Error("Local livekit-client bundle did not load.");
-      }
+      if (killEngaged) throw new Error("Kill Switch is active — reset it first.");
+      await ensureLocalPaired();
       stopWakeRecognition();
       await stopLocalVoskWake();
       inLiveCall = true;
       $("voiceOrb").style.opacity = "1";
-      const roomName = ($("voiceRoom").value.trim() || "sunflower") + "-" + Math.random().toString(36).slice(2, 7);
-      $("voiceState").textContent = "Requesting LiveKit room token...";
+      const roomName = `${currentWakeName().replace(/\s+/g, "-")}-${Math.random().toString(36).slice(2, 7)}`;
+      $("voiceState").textContent = `Connecting ${displayWakeName()}...`;
+
       const tokRes = await fetch("/livekit/token", {
         method: "POST",
         headers: headers(),
@@ -888,28 +625,24 @@
 
       const { Room, RoomEvent } = window.LivekitClient;
       lkRoom = new Room({ adaptiveStream: true, dynacast: true });
-      lkRoom.on(RoomEvent.ParticipantConnected, (p) => {
-        addVoiceLine("Room", `Participant joined: ${p.identity}`);
-      });
-      lkRoom.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+      lkRoom.on(RoomEvent.TrackSubscribed, (track) => {
         if (track.kind === "audio") {
           const el = track.attach();
-          el.autoplay = true;
-          el.playsInline = true;
+          el.autoplay = true; el.playsInline = true;
           $("voiceAudioHost").appendChild(el);
-          addVoiceLine("Sunflower", `Audio connected from ${participant.identity}`);
+          el.play?.().catch(() => $("audioUnlockBanner").classList.add("show"));
         }
       });
       lkRoom.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
         const text = segments.map((s) => s.text).join(" ").trim();
-        if (text) addVoiceLine(participant ? participant.identity : "Voice", text);
+        if (text) addFeed(participant ? (participant.identity.startsWith("agent") ? displayWakeName() : "You") : "Voice", text);
       });
       lkRoom.on(RoomEvent.DataReceived, (payload) => {
         try {
           const msg = JSON.parse(new TextDecoder().decode(payload));
           if (msg.type === "sunflower.sleep") {
-            addVoiceLine("System", "Returning to 'Hey Sunflower' standby...");
-            setTimeout(() => returnToStandby(), 1400);
+            addFeed("System", `Returning to "${displayWakePhrase()}" standby.`);
+            setTimeout(() => returnToStandby(), 1200);
           }
         } catch {}
       });
@@ -917,14 +650,12 @@
         if (inLiveCall) returnToStandby();
       });
 
-      $("voiceState").textContent = "Connecting to LiveKit Cloud...";
       await lkRoom.connect(tokBody.url, tokBody.token);
       await lkRoom.localParticipant.setMicrophoneEnabled(true);
       micMuted = false;
       $("muteMicBtn").textContent = "Mute Mic";
       $("muteMicBtn").disabled = false;
       $("standbyBtn").disabled = false;
-      $("stopVoiceBtn").disabled = false;
 
       const pub = lkRoom.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Microphone);
       if (pub && pub.track && pub.track.mediaStreamTrack) {
@@ -932,148 +663,221 @@
       } else {
         await startMicMeter();
       }
-      $("voiceState").textContent = `Listening on "${roomName}" — speak your command!`;
-      addVoiceLine("System", `Connected to ${roomName}; dispatched agent sunflower-voice.`);
-
+      $("voiceState").textContent = `Listening — speak freely or give a PC command`;
+      $("wakeStatus").textContent = `Active in ${roomName}. Say "go to sleep" or "bye ${currentWakeName()}" anytime to return to standby.`;
+      addFeed("System", `Connected to ${roomName}.`);
       if (initialCommand) {
-        try {
-          await lkRoom.localParticipant.sendText(initialCommand, { topic: "lk.chat" });
-          addVoiceLine("You", initialCommand);
-        } catch {}
+        try { await lkRoom.localParticipant.sendText(initialCommand, { topic: "lk.chat" }); addFeed("You", initialCommand); } catch {}
       }
     }
 
-    function addVoiceLine(label, text) {
-      const host = $("voiceTranscript");
-      if (host.querySelector(".muted")) host.innerHTML = "";
-      const row = document.createElement("div");
-      row.className = "item";
-      row.innerHTML = `<span><strong>${esc(label)}:</strong> ${esc(text)}</span>`;
-      host.prepend(row);
-    }
-
-    function stopMicMeter() {
-      if (meterRaf) { cancelAnimationFrame(meterRaf); meterRaf = null; }
-      if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
-      if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
-      $("micBar").style.width = "0%";
-      $("micPct").textContent = "0%";
-      $("voiceOrb").style.transform = "scale(1)";
-      $("voiceOrb").style.boxShadow = "0 0 32px rgba(245,179,1,0.55)";
-    }
-
-    async function startMicMeter(existingStream = null) {
-      stopMicMeter();
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error("Microphone API unavailable in this browser.");
-      }
-      micStream = existingStream || await navigator.mediaDevices.getUserMedia({ audio: true });
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      audioCtx = new Ctx();
-      if (audioCtx.state === "suspended") await audioCtx.resume();
-      const source = audioCtx.createMediaStreamSource(micStream);
-      const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256;
-      source.connect(analyser);
-      const samples = new Uint8Array(analyser.frequencyBinCount);
-      const tick = () => {
-        analyser.getByteTimeDomainData(samples);
-        let peak = 0;
-        for (let i = 0; i < samples.length; i++) {
-          const v = Math.abs(samples[i] - 128) / 128;
-          if (v > peak) peak = v;
-        }
-        const pct = Math.min(100, Math.round(peak * 180));
-        $("micBar").style.width = `${pct}%`;
-        $("micPct").textContent = `${pct}%`;
-        const scale = 1 + (pct / 100) * 0.22;
-        $("voiceOrb").style.transform = `scale(${scale.toFixed(3)})`;
-        $("voiceOrb").style.boxShadow = `0 0 ${28 + pct * 0.55}px rgba(245,179,1,${(0.45 + pct / 200).toFixed(2)})`;
-        meterRaf = requestAnimationFrame(tick);
-      };
-      tick();
-      return micStream;
-    }
-
-    $("testMicBtn").addEventListener("click", async () => {
+    // --- Kill Switch & File-Delete Approval Polling ---
+    async function pollAgent() {
       try {
-        await startMicMeter();
-        $("voiceState").textContent = "Local mic active — speak now and watch the bar bounce!";
-        $("stopVoiceBtn").disabled = false;
-        addVoiceLine("Mic", "Local microphone capture started successfully.");
-      } catch (err) {
-        $("voiceState").textContent = `Mic error: ${err.message}`;
-        addVoiceLine("Error", err.message);
-      }
-    });
-
-    $("voiceRoom").addEventListener("input", () => {
-      syncWakeLabels();
-    });
-
-    $("voiceRoom").addEventListener("change", async () => {
-      syncWakeLabels();
-      if (wakeEnabled && !inLiveCall && usingLocalVosk) {
-        await startLocalVoskWake();
-        addVoiceLine("Wake", `Updated wake command to "${displayWakePhrase()}"`);
-      }
-    });
-
-    $("enableWakeBtn").addEventListener("click", async () => {
-      if (!jwtToken) {
-        $("voiceState").textContent = "Pair this browser first in the Devices & Pairing tab (using SUNFLOWER_PAIRING_CODE from .env).";
-        addVoiceLine("Notice", "Pair first so Sunflower can wake up and connect automatically.");
-        return;
-      }
-      wakeEnabled = true;
-      $("stopVoiceBtn").disabled = false;
-      syncWakeLabels();
-      try {
-        const ok = await startLocalVoskWake();
-        if (ok) {
-          addVoiceLine("Wake", `Offline Windows standby started — say "${displayWakePhrase()}" anytime!`);
-          return;
+        const r = await fetch(`${AGENT_URL}/agent/status`);
+        const st = await r.json();
+        killEngaged = Boolean(st.kill_switch_engaged);
+        $("agentPill").textContent = killEngaged ? "HALTED" : "PC Agent ready";
+        $("agentPill").className = killEngaged ? "pill halted" : "pill live";
+        $("voiceOrb").classList.toggle("halted", killEngaged);
+        $("resetKillBtn").style.display = killEngaged ? "inline-block" : "none";
+        if (killEngaged) {
+          $("voiceState").textContent = "Kill Switch engaged — everything paused";
+          $("wakeStatus").textContent = "Click Reset Kill Switch to resume automatic standby.";
         }
+        const aRes = await fetch(`${AGENT_URL}/agent/approvals`);
+        const items = await aRes.json();
+        const banner = $("approvalBanner");
+        const wrap = $("approvalsList");
+        if (items.length > 0) {
+          banner.classList.add("show");
+          wrap.innerHTML = "";
+          items.forEach((p) => {
+            const row = document.createElement("div");
+            row.className = "item";
+            row.innerHTML = `<span><strong>${esc(p.tool_name)}</strong> ${esc(JSON.stringify(p.args))}</span>`;
+            const btns = document.createElement("div"); btns.className = "row-left";
+            const a = document.createElement("button"); a.className = "ok"; a.textContent = "Approve Delete";
+            a.onclick = async () => { await fetch(`${AGENT_URL}/agent/approvals/${p.request_id}/approve`, { method: "POST" }); pollAgent(); };
+            const d = document.createElement("button"); d.className = "danger"; d.textContent = "Deny";
+            d.onclick = async () => { await fetch(`${AGENT_URL}/agent/approvals/${p.request_id}/deny`, { method: "POST" }); pollAgent(); };
+            btns.append(a, d); row.appendChild(btns); wrap.appendChild(row);
+          });
+        } else {
+          banner.classList.remove("show");
+        }
+      } catch {
+        $("agentPill").textContent = "PC Agent offline";
+        $("agentPill").className = "pill";
+      }
+    }
+
+    // --- Auto-loaded Workspace (Notes, Flashcards, Devices, Remote Screen) ---
+    async function loadDevices() {
+      if (!jwtToken) return;
+      try {
+        const res = await fetch("/devices", { headers: headers() });
+        if (!res.ok) return;
+        const devs = await res.json();
+        const list = $("deviceList");
+        list.innerHTML = devs.length ? "" : '<div class="muted">No devices.</div>';
+        devs.forEach((d) => {
+          const row = document.createElement("div");
+          row.className = "item";
+          row.innerHTML = `<span><strong>${esc(d.name)}</strong> (${esc(d.platform)}) <span class="badge">${esc(d.capabilities.screen_mode)}</span></span>`;
+          const rev = document.createElement("button"); rev.className = "danger"; rev.textContent = "Revoke";
+          rev.onclick = async () => { await fetch(`/devices/${d.id}`, { method: "DELETE", headers: headers() }); loadDevices(); };
+          row.appendChild(rev); list.appendChild(row);
+        });
       } catch {}
-      startWakeRecognition();
-    });
+    }
 
-    $("wakeMicSelect").addEventListener("change", async () => {
-      if (wakeEnabled && !inLiveCall && usingLocalVosk) {
-        await startLocalVoskWake();
-      }
-    });
-
-    $("startVoiceBtn").addEventListener("click", async () => {
+    async function loadCards() {
+      if (!jwtToken) return;
       try {
-        await connectLiveVoice("");
-      } catch (err) {
-        $("voiceState").textContent = `Voice error: ${err.message}`;
-        addVoiceLine("Error", err.message);
+        const res = await fetch("/study/flashcards/due", { headers: headers() });
+        const cards = res.ok ? await res.json() : [];
+        const wrap = $("cardsList");
+        wrap.innerHTML = cards.length ? "" : '<div class="muted">No flashcards due right now.</div>';
+        cards.forEach((c) => {
+          const row = document.createElement("div");
+          row.className = "item";
+          row.innerHTML = `<span><strong>Q:</strong> ${esc(c.front)} <span class="muted">→ ${esc(c.back)}</span></span>`;
+          const ok = document.createElement("button"); ok.className = "ok"; ok.textContent = "Got It";
+          ok.onclick = async () => {
+            await fetch(`/study/flashcards/${c.id}/review`, { method: "POST", headers: headers(), body: JSON.stringify({ quality: 5 }) });
+            loadCards();
+          };
+          row.appendChild(ok); wrap.appendChild(row);
+        });
+      } catch {}
+    }
+
+    function toggleScreenStream(open) {
+      if (screenWs) { try { screenWs.close(); } catch {} screenWs = null; }
+      if (!open) return;
+      screenWs = new WebSocket(`${AGENT_URL.replace(/^http/, "ws")}/agent/screen/ws?monitor=1&fps=4&max_width=1024`);
+      screenWs.binaryType = "blob";
+      screenWs.onmessage = (ev) => {
+        const prev = $("screenImg").dataset.blobUrl;
+        const url = URL.createObjectURL(ev.data);
+        $("screenImg").src = url;
+        $("screenImg").dataset.blobUrl = url;
+        if (prev) URL.revokeObjectURL(prev);
+      };
+    }
+
+    // --- Event Listeners (Only Name, Mic, & Safety Controls!) ---
+    $("voiceRoom").addEventListener("input", () => { syncTitle(); });
+    $("voiceRoom").addEventListener("change", async () => {
+      localStorage.setItem(STORAGE_NAME, currentWakeName());
+      syncTitle();
+      if (!inLiveCall && !killEngaged) {
+        addFeed("Wake", `Name updated — now listening for "${displayWakePhrase()}".`);
+        await startStandby();
       }
     });
-
-    $("standbyBtn").addEventListener("click", async () => {
-      wakeEnabled = true;
-      syncWakeLabels();
-      await returnToStandby();
+    $("wakeMicSelect").addEventListener("change", async () => {
+      localStorage.setItem(STORAGE_MIC, $("wakeMicSelect").value);
+      if (!inLiveCall && !killEngaged) await startStandby();
     });
-
+    $("startVoiceBtn").addEventListener("click", async () => {
+      try { await connectLiveVoice(""); } catch (err) { addFeed("Error", err.message); $("voiceState").textContent = err.message; }
+    });
+    $("standbyBtn").addEventListener("click", returnToStandby);
     $("muteMicBtn").addEventListener("click", async () => {
       if (!lkRoom) return;
       micMuted = !micMuted;
       await lkRoom.localParticipant.setMicrophoneEnabled(!micMuted);
       $("muteMicBtn").textContent = micMuted ? "Unmute Mic" : "Mute Mic";
-      $("voiceState").textContent = micMuted ? "Microphone muted." : "Microphone live.";
     });
-
-    $("stopVoiceBtn").addEventListener("click", async () => {
-      wakeEnabled = false;
+    $("killBtn").addEventListener("click", async () => {
       stopWakeRecognition();
       await stopLocalVoskWake();
-      syncWakeLabels();
-      await returnToStandby();
+      if (lkRoom) { const old = lkRoom; lkRoom = null; try { await old.disconnect(); } catch {} }
+      inLiveCall = false; stopMicMeter();
+      await fetch(`${AGENT_URL}/agent/kill`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: "user kill switch" }) });
+      await pollAgent();
     });
+    $("resetKillBtn").addEventListener("click", async () => {
+      await fetch(`${AGENT_URL}/agent/reset`, { method: "POST" });
+      await pollAgent();
+      await startStandby();
+    });
+    $("workspaceDrawer").addEventListener("toggle", (ev) => {
+      toggleScreenStream(ev.target.open);
+      if (ev.target.open) { loadDevices(); loadCards(); }
+    });
+    $("screenImg").addEventListener("click", async (ev) => {
+      const rect = ev.target.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = (ev.clientX - rect.left) / rect.width;
+      const y = (ev.clientY - rect.top) / rect.height;
+      await fetch(`${AGENT_URL}/agent/remote/input`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "click", x, y, button: "left" }),
+      });
+    });
+    $("sendRemoteTextBtn").addEventListener("click", async () => {
+      const text = $("remoteText").value;
+      if (!text) return;
+      await fetch(`${AGENT_URL}/agent/remote/input`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "text", text }),
+      });
+      $("remoteText").value = "";
+    });
+    $("listWinBtn").addEventListener("click", async () => {
+      const r = await fetch(`${AGENT_URL}/agent/windows`);
+      $("winListOut").style.display = "block";
+      $("winListOut").textContent = JSON.stringify(await r.json(), null, 2);
+    });
+    $("startStudyBtn").addEventListener("click", async () => {
+      const res = await fetch("/study/sessions", {
+        method: "POST", headers: headers(),
+        body: JSON.stringify({ topic: $("studyTopic").value.trim() || "Session", persona: "classic", planned_minutes: Number($("studyMinutes").value) || 90 }),
+      });
+      const b = await res.json();
+      if (res.ok) {
+        activeSessionId = b.id; localStorage.setItem(STORAGE_SESSION, b.id);
+        $("activeSessionLabel").textContent = `Active log: ${b.topic}`;
+      }
+    });
+    $("saveCheckpointBtn").addEventListener("click", async () => {
+      if (!activeSessionId) return;
+      await fetch(`/study/sessions/${activeSessionId}/checkpoint`, {
+        method: "POST", headers: headers(),
+        body: JSON.stringify({ rolling_summary: $("rollingSummary").value, current_beat: "explain" }),
+      });
+      addFeed("Notes", "Checkpoint saved.");
+    });
+    $("exportMdBtn").addEventListener("click", async () => {
+      if (!activeSessionId) return;
+      const res = await fetch(`/study/sessions/${activeSessionId}/export`, { headers: headers() });
+      const b = await res.json();
+      $("exportedMd").style.display = "block";
+      $("exportedMd").textContent = b.markdown || JSON.stringify(b, null, 2);
+    });
+
+    // --- ZERO-CLICK AUTO BOOT ---
+    async function bootSunflower() {
+      try {
+        await ensureLocalPaired();
+        connectEventWs();
+        await loadMicrophones();
+        await pollAgent();
+        setInterval(pollAgent, 3000);
+        loadDevices();
+        loadCards();
+        if (!killEngaged) {
+          await startStandby();
+        }
+      } catch (err) {
+        $("voiceState").textContent = `Startup issue: ${err.message}`;
+        addFeed("Error", err.message);
+      }
+    }
+    bootSunflower();
   </script>
 </body>
 </html>
