@@ -147,15 +147,18 @@
         </div>
 
         <div class="row" style="justify-content:center;margin-top:10px;">
-          <div style="width:200px;text-align:left;">
+          <div style="width:180px;text-align:left;">
             <label>Room Name</label>
-            <input id="voiceRoom" value="sunflower-main" />
+            <input id="voiceRoom" value="sunflower" />
           </div>
+          <button id="enableWakeBtn">Enable "Hey Sunflower"</button>
           <button id="testMicBtn" class="secondary">Test Mic Only</button>
-          <button id="startVoiceBtn">Start Live Voice</button>
+          <button id="startVoiceBtn" class="secondary">Talk Now</button>
           <button id="muteMicBtn" class="secondary" disabled>Mute Mic</button>
-          <button id="stopVoiceBtn" class="danger" disabled>Stop</button>
+          <button id="standbyBtn" class="secondary" disabled>Back to Standby</button>
+          <button id="stopVoiceBtn" class="danger" disabled>Stop All</button>
         </div>
+        <div id="wakeStatus" class="muted" style="margin-top:6px;">Wake word off — click <strong>Enable "Hey Sunflower"</strong> once to go hands-free. Say <em>"go to sleep"</em> anytime to return to standby.</div>
 
         <div id="voiceAudioHost" style="margin-top:8px;"></div>
         <div id="voiceTranscript" class="list" style="width:100%;max-width:720px;text-align:left;margin-top:12px;">
@@ -565,12 +568,226 @@
       $("winListOut").textContent = JSON.stringify(await r.json(), null, 2);
     });
 
-    // --- Live Microphone Meter & LiveKit Voice Connection ---
+    // --- Live Microphone Meter, "Hey Sunflower" Wake Word & LiveKit Voice ---
     let micStream = null;
     let audioCtx = null;
     let meterRaf = null;
     let lkRoom = null;
     let micMuted = false;
+    let wakeEnabled = false;
+    let inLiveCall = false;
+    let wakeRec = null;
+    let wakeRestartTimer = null;
+    let wakeWaking = false;
+    const WAKE_REGEX = /(?:^|\b)(?:hey|hi|ok|okay)\s*[,!]?\s*sun\s*flower\b[,!.:;\s]*|हे\s*सन\s*फ्लावर[,!.:;\s]*/i;
+
+    function playWakeChime() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new Ctx();
+        const now = ctx.currentTime;
+        [523.25, 783.99].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, now + i * 0.09);
+          gain.gain.setValueAtTime(0.001, now + i * 0.09);
+          gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.09 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.22);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + i * 0.09);
+          osc.stop(now + i * 0.09 + 0.24);
+        });
+        setTimeout(() => ctx.close().catch(() => {}), 600);
+      } catch {}
+    }
+
+    function stopWakeRecognition() {
+      if (wakeRestartTimer) { clearTimeout(wakeRestartTimer); wakeRestartTimer = null; }
+      if (wakeRec) {
+        const r = wakeRec;
+        wakeRec = null;
+        r.onend = null;
+        r.onerror = null;
+        r.onresult = null;
+        try { r.abort(); } catch {}
+      }
+    }
+
+    function scheduleWakeRestart(delayMs = 300) {
+      if (!wakeEnabled || inLiveCall || wakeWaking) return;
+      if (wakeRestartTimer) clearTimeout(wakeRestartTimer);
+      wakeRestartTimer = setTimeout(() => {
+        if (wakeEnabled && !inLiveCall && !wakeWaking) startWakeRecognition();
+      }, delayMs);
+    }
+
+    function startWakeRecognition() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        $("wakeStatus").textContent = "Browser SpeechRecognition is not available here — use Chrome or Edge for 'Hey Sunflower' wake word.";
+        return false;
+      }
+      stopWakeRecognition();
+      const rec = new SR();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = "en-IN";
+      rec.onresult = async (ev) => {
+        if (!wakeEnabled || inLiveCall || wakeWaking) return;
+        let snippet = "";
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          snippet += ev.results[i][0].transcript + " ";
+        }
+        snippet = snippet.trim();
+        if (snippet) {
+          $("wakeStatus").textContent = `Standby — heard: "${snippet.slice(-60)}"`;
+        }
+        const m = WAKE_REGEX.exec(snippet);
+        if (m) {
+          wakeWaking = true;
+          const trailing = snippet.slice(m.index + m[0].length).replace(/^[,!.?:\s]+/, "").trim();
+          stopWakeRecognition();
+          playWakeChime();
+          $("voiceState").textContent = "Heard 'Hey Sunflower' — waking up and waiting for your command...";
+          $("wakeStatus").textContent = "Active — listening for your command (say 'go to sleep' to return to standby).";
+          addVoiceLine("Wake", trailing ? `Hey Sunflower -> "${trailing}"` : "Hey Sunflower detected!");
+          // Short pause so Windows releases the microphone cleanly to LiveKit
+          await new Promise((r) => setTimeout(r, 180));
+          try {
+            await connectLiveVoice(trailing);
+          } finally {
+            wakeWaking = false;
+          }
+        }
+      };
+      rec.onerror = (ev) => {
+        if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+          wakeEnabled = false;
+          $("enableWakeBtn").textContent = 'Enable "Hey Sunflower"';
+          $("wakeStatus").textContent = `Microphone permission blocked (${ev.error}). Allow mic access and click Enable again.`;
+          stopWakeRecognition();
+          return;
+        }
+        scheduleWakeRestart(400);
+      };
+      rec.onend = () => {
+        scheduleWakeRestart(250);
+      };
+      try {
+        rec.start();
+        wakeRec = rec;
+        $("wakeStatus").textContent = 'Standby listening for "Hey Sunflower"... (0 cloud cost while waiting)';
+        $("voiceState").textContent = 'Waiting quietly — say "Hey Sunflower" anytime.';
+        $("voiceOrb").style.opacity = "0.78";
+        return true;
+      } catch (err) {
+        scheduleWakeRestart(500);
+        return false;
+      }
+    }
+
+    async function returnToStandby() {
+      inLiveCall = false;
+      if (lkRoom) {
+        const room = lkRoom;
+        lkRoom = null;
+        try { await room.disconnect(); } catch {}
+      }
+      stopMicMeter();
+      $("voiceAudioHost").innerHTML = "";
+      $("muteMicBtn").disabled = true;
+      $("standbyBtn").disabled = true;
+      if (wakeEnabled) {
+        $("stopVoiceBtn").disabled = false;
+        setTimeout(() => startWakeRecognition(), 400);
+      } else {
+        $("stopVoiceBtn").disabled = true;
+        $("voiceState").textContent = "Stopped.";
+        $("voiceOrb").style.opacity = "1";
+      }
+    }
+
+    async function connectLiveVoice(initialCommand = "") {
+      if (!jwtToken) {
+        throw new Error("Pair this browser first in the Devices & Pairing tab (using SUNFLOWER_PAIRING_CODE from .env).");
+      }
+      if (!window.LivekitClient || !window.LivekitClient.Room) {
+        throw new Error("Local livekit-client bundle did not load.");
+      }
+      stopWakeRecognition();
+      inLiveCall = true;
+      $("voiceOrb").style.opacity = "1";
+      const roomName = ($("voiceRoom").value.trim() || "sunflower") + "-" + Math.random().toString(36).slice(2, 7);
+      $("voiceState").textContent = "Requesting LiveKit room token...";
+      const tokRes = await fetch("/livekit/token", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ room: roomName, agent_name: "sunflower-voice" }),
+      });
+      const tokBody = await tokRes.json();
+      if (!tokRes.ok) {
+        inLiveCall = false;
+        throw new Error(tokBody.detail || `Token failed (${tokRes.status})`);
+      }
+
+      const { Room, RoomEvent } = window.LivekitClient;
+      lkRoom = new Room({ adaptiveStream: true, dynacast: true });
+      lkRoom.on(RoomEvent.ParticipantConnected, (p) => {
+        addVoiceLine("Room", `Participant joined: ${p.identity}`);
+      });
+      lkRoom.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+        if (track.kind === "audio") {
+          const el = track.attach();
+          el.autoplay = true;
+          el.playsInline = true;
+          $("voiceAudioHost").appendChild(el);
+          addVoiceLine("Sunflower", `Audio connected from ${participant.identity}`);
+        }
+      });
+      lkRoom.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
+        const text = segments.map((s) => s.text).join(" ").trim();
+        if (text) addVoiceLine(participant ? participant.identity : "Voice", text);
+      });
+      lkRoom.on(RoomEvent.DataReceived, (payload) => {
+        try {
+          const msg = JSON.parse(new TextDecoder().decode(payload));
+          if (msg.type === "sunflower.sleep") {
+            addVoiceLine("System", "Returning to 'Hey Sunflower' standby...");
+            setTimeout(() => returnToStandby(), 1400);
+          }
+        } catch {}
+      });
+      lkRoom.on(RoomEvent.Disconnected, () => {
+        if (inLiveCall) returnToStandby();
+      });
+
+      $("voiceState").textContent = "Connecting to LiveKit Cloud...";
+      await lkRoom.connect(tokBody.url, tokBody.token);
+      await lkRoom.localParticipant.setMicrophoneEnabled(true);
+      micMuted = false;
+      $("muteMicBtn").textContent = "Mute Mic";
+      $("muteMicBtn").disabled = false;
+      $("standbyBtn").disabled = false;
+      $("stopVoiceBtn").disabled = false;
+
+      const pub = lkRoom.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Microphone);
+      if (pub && pub.track && pub.track.mediaStreamTrack) {
+        await startMicMeter(new MediaStream([pub.track.mediaStreamTrack.clone()]));
+      } else {
+        await startMicMeter();
+      }
+      $("voiceState").textContent = `Listening on "${roomName}" — speak your command!`;
+      addVoiceLine("System", `Connected to ${roomName}; dispatched agent sunflower-voice.`);
+
+      if (initialCommand) {
+        try {
+          await lkRoom.localParticipant.sendText(initialCommand, { topic: "lk.chat" });
+          addVoiceLine("You", initialCommand);
+        } catch {}
+      }
+    }
 
     function addVoiceLine(label, text) {
       const host = $("voiceTranscript");
@@ -636,70 +853,31 @@
       }
     });
 
+    $("enableWakeBtn").addEventListener("click", async () => {
+      if (!jwtToken) {
+        $("voiceState").textContent = "Pair this browser first in the Devices & Pairing tab (using SUNFLOWER_PAIRING_CODE from .env).";
+        addVoiceLine("Notice", "Pair first so Sunflower can wake up and connect automatically.");
+        return;
+      }
+      wakeEnabled = true;
+      $("stopVoiceBtn").disabled = false;
+      $("enableWakeBtn").textContent = 'Listening for "Hey Sunflower"';
+      startWakeRecognition();
+    });
+
     $("startVoiceBtn").addEventListener("click", async () => {
       try {
-        if (!jwtToken) {
-          throw new Error("Pair this browser first in the Devices & Pairing tab (using SUNFLOWER_PAIRING_CODE from .env).");
-        }
-        if (!window.LivekitClient || !window.LivekitClient.Room) {
-          throw new Error("Local livekit-client bundle did not load.");
-        }
-        const roomName = ($("voiceRoom").value.trim() || "sunflower") + "-" + Math.random().toString(36).slice(2, 7);
-        $("voiceState").textContent = "Requesting LiveKit room token...";
-        const tokRes = await fetch("/livekit/token", {
-          method: "POST",
-          headers: headers(),
-          body: JSON.stringify({ room: roomName, agent_name: "sunflower-voice" }),
-        });
-        const tokBody = await tokRes.json();
-        if (!tokRes.ok) throw new Error(tokBody.detail || `Token failed (${tokRes.status})`);
-
-        const { Room, RoomEvent } = window.LivekitClient;
-        lkRoom = new Room({ adaptiveStream: true, dynacast: true });
-        lkRoom.on(RoomEvent.ParticipantConnected, (p) => {
-          addVoiceLine("Room", `Participant joined: ${p.identity}`);
-        });
-        lkRoom.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
-          if (track.kind === "audio") {
-            const el = track.attach();
-            el.autoplay = true;
-            el.playsInline = true;
-            $("voiceAudioHost").appendChild(el);
-            addVoiceLine("Sunflower", `Audio connected from ${participant.identity}`);
-          }
-        });
-        lkRoom.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
-          const text = segments.map((s) => s.text).join(" ").trim();
-          if (text) addVoiceLine(participant ? participant.identity : "Voice", text);
-        });
-        lkRoom.on(RoomEvent.Disconnected, () => {
-          $("voiceState").textContent = "Disconnected from LiveKit room.";
-          $("muteMicBtn").disabled = true;
-          $("stopVoiceBtn").disabled = true;
-          stopMicMeter();
-        });
-
-        $("voiceState").textContent = "Connecting to LiveKit Cloud...";
-        await lkRoom.connect(tokBody.url, tokBody.token);
-        await lkRoom.localParticipant.setMicrophoneEnabled(true);
-        micMuted = false;
-        $("muteMicBtn").textContent = "Mute Mic";
-        $("muteMicBtn").disabled = false;
-        $("stopVoiceBtn").disabled = false;
-
-        // Also mirror the published mic track into the local level meter
-        const pub = lkRoom.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Microphone);
-        if (pub && pub.track && pub.track.mediaStreamTrack) {
-          await startMicMeter(new MediaStream([pub.track.mediaStreamTrack.clone()]));
-        } else {
-          await startMicMeter();
-        }
-        $("voiceState").textContent = `Connected to "${roomName}" — Sunflower should greet you shortly.`;
-        addVoiceLine("System", `Connected to ${roomName}; dispatched agent sunflower-voice.`);
+        await connectLiveVoice("");
       } catch (err) {
         $("voiceState").textContent = `Voice error: ${err.message}`;
         addVoiceLine("Error", err.message);
       }
+    });
+
+    $("standbyBtn").addEventListener("click", async () => {
+      wakeEnabled = true;
+      $("enableWakeBtn").textContent = 'Listening for "Hey Sunflower"';
+      await returnToStandby();
     });
 
     $("muteMicBtn").addEventListener("click", async () => {
@@ -711,15 +889,11 @@
     });
 
     $("stopVoiceBtn").addEventListener("click", async () => {
-      if (lkRoom) {
-        await lkRoom.disconnect();
-        lkRoom = null;
-      }
-      stopMicMeter();
-      $("voiceAudioHost").innerHTML = "";
-      $("muteMicBtn").disabled = true;
-      $("stopVoiceBtn").disabled = true;
-      $("voiceState").textContent = "Stopped.";
+      wakeEnabled = false;
+      stopWakeRecognition();
+      $("enableWakeBtn").textContent = 'Enable "Hey Sunflower"';
+      $("wakeStatus").textContent = 'Wake word off — click Enable "Hey Sunflower" to go hands-free.';
+      await returnToStandby();
     });
   </script>
 </body>

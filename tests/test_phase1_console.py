@@ -45,6 +45,8 @@ def test_ui_console_serves_sunflower_html(tmp_path: Path):
     assert "One Voice, Every Task" in res.text
     assert "Notes &amp; Flashcards" in res.text
     assert "Test Mic Only" in res.text
+    assert "enableWakeBtn" in res.text
+    assert "Hey Sunflower" in res.text
 
 
 def test_study_concepts_flashcards_and_markdown_export_endpoints(tmp_path: Path):

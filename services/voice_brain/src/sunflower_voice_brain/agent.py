@@ -34,6 +34,7 @@ DEFAULT_TOOL_NAMES = (
     "get_clipboard",
     "set_clipboard",
     "get_system_info",
+    "go_to_sleep",
 )
 
 
@@ -151,6 +152,15 @@ def create_livekit_server():
             """Get basic OS and machine info from Windows."""
             return await toolkit.get_system_info()
 
+        @function_tool
+        async def go_to_sleep() -> dict[str, Any]:
+            """Return Sunflower to 'Hey Sunflower' wake-word standby when the user says go to sleep, bye sunflower, or standby."""
+            import json
+
+            payload = json.dumps({"type": "sunflower.sleep"}).encode("utf-8")
+            await ctx.room.local_participant.publish_data(payload, reliable=True)
+            return {"ok": True, "status": "sleeping"}
+
         # CRITICAL: gemini-live-1 requires thinking_level LOW/MEDIUM/HIGH to actually call tools!
         # It also does not support enable_affective_dialog (removed to avoid warning).
         llm = realtime.RealtimeModel(
@@ -183,11 +193,12 @@ def create_livekit_server():
                 get_clipboard,
                 set_clipboard,
                 get_system_info,
+                go_to_sleep,
             ],
         )
         await session.start(room=ctx.room, agent=agent)
         await session.generate_reply(
-            instructions="Greet the user warmly as Sunflower in one short sentence and let them know you're ready to talk or run tasks on their PC."
+            instructions="The user just woke you by saying 'Hey Sunflower'. Reply with just 'I'm listening.' and wait for their command."
         )
 
     return server

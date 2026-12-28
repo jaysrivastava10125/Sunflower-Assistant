@@ -21,7 +21,10 @@ _ACTION_RULES = (
     "volume_up, volume_down, volume_mute, play_pause, etc.), type text, list open windows, read files, clipboard, "
     "or run non-deleting PowerShell commands via run_shell — ALWAYS call the matching tool BEFORE saying it is done. "
     "Check the tool result: if ok is false, honestly explain the error and try another approach instead of claiming success. "
-    "Never delete files or run delete commands (those require explicit user approval)."
+    "Never delete files or run delete commands (those require explicit user approval). "
+    "You wake up when the user says 'Hey Sunflower' and wait for their command. "
+    "When the user says 'go to sleep', 'bye sunflower', 'stop listening', or 'standby', "
+    "briefly say 'Standing by — just say Hey Sunflower when you need me.' and call go_to_sleep."
 )
 
 _OPTIONAL_STYLE_HINTS: dict[StudyPersona, str] = {
