@@ -43,6 +43,8 @@ def test_ui_console_serves_sunflower_html(tmp_path: Path):
     assert "text/html" in res.headers["content-type"]
     assert "Sunflower" in res.text
     assert "Study Mode" in res.text
+    assert "Live Voice" in res.text
+    assert "Test Mic Only" in res.text
 
 
 def test_study_concepts_flashcards_and_markdown_export_endpoints(tmp_path: Path):

@@ -190,6 +190,10 @@ def test_livekit_token_503_when_unconfigured_and_signed_when_configured(tmp_path
     assert decoded["iss"] == "LK_TEST_KEY"
     assert decoded["sub"] == body2["device"]["id"]
     assert decoded["video"]["room"] == "study-1"
+    assert decoded["roomConfig"]["agents"] == [{"agentName": "sunflower-voice"}]
+    js_res = configured.get("/ui/vendor/livekit-client.umd.min.js")
+    assert js_res.status_code == 200
+    assert "javascript" in js_res.headers["content-type"]
 
 
 def test_settings_from_env_reads_dotenv_file(tmp_path: Path, monkeypatch):

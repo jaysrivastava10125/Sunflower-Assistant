@@ -19,12 +19,13 @@ def mint_livekit_token(
     room: str,
     name: str,
     ttl_seconds: int = 3600,
+    agent_name: str | None = None,
 ) -> str:
     if not api_key or not api_secret:
         raise LiveKitNotConfiguredError("LiveKit API credentials are not configured")
 
     now = datetime.now(UTC)
-    payload = {
+    payload: dict = {
         "iss": api_key,
         "sub": identity,
         "name": name,
@@ -38,4 +39,6 @@ def mint_livekit_token(
             "canPublishData": True,
         },
     }
+    if agent_name:
+        payload["roomConfig"] = {"agents": [{"agentName": agent_name}]}
     return jwt.encode(payload, api_secret, algorithm="HS256")

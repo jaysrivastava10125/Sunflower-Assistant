@@ -122,14 +122,49 @@
 
   <main>
     <div class="tabs">
-      <button class="tab active" data-tab="devices">Devices &amp; Pairing</button>
+      <button class="tab active" data-tab="voice">Live Voice</button>
+      <button class="tab" data-tab="devices">Devices &amp; Pairing</button>
       <button class="tab" data-tab="study">Study Mode</button>
       <button class="tab" data-tab="pc">PC Tasks &amp; Approvals</button>
       <button class="tab" data-tab="remote">Remote Screen</button>
       <button class="tab" data-tab="roadmap">Phase Status</button>
     </div>
 
-    <section id="devices" class="panel active">
+    <section id="voice" class="panel active">
+      <div class="card wide" style="align-items:center;text-align:center;padding:28px 20px;">
+        <div id="voiceOrb" style="width:128px;height:128px;border-radius:50%;background:radial-gradient(circle at 35% 30%, #ffe699, #f5b301 55%, #8f5c00 100%);box-shadow:0 0 32px rgba(245,179,1,0.55);transition:transform 0.08s ease, box-shadow 0.12s ease;margin-bottom:10px;"></div>
+        <h2 style="font-size:20px;">Talk to Sunflower</h2>
+        <div id="voiceState" class="muted">Idle — click "Test Mic Only" to verify mic capture, or pair &amp; click "Start Live Voice".</div>
+
+        <div style="width:100%;max-width:460px;margin-top:8px;">
+          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px;">
+            <span>Live Microphone Input Level</span>
+            <span id="micPct">0%</span>
+          </div>
+          <div style="height:12px;background:#0c0a07;border:1px solid var(--border);border-radius:999px;overflow:hidden;">
+            <div id="micBar" style="height:100%;width:0%;background:linear-gradient(90deg,#5bc27f,#f5b301,#ff784f);transition:width 0.06s linear;"></div>
+          </div>
+        </div>
+
+        <div class="row" style="justify-content:center;margin-top:10px;">
+          <div style="width:200px;text-align:left;">
+            <label>Room Name</label>
+            <input id="voiceRoom" value="sunflower-main" />
+          </div>
+          <button id="testMicBtn" class="secondary">Test Mic Only</button>
+          <button id="startVoiceBtn">Start Live Voice</button>
+          <button id="muteMicBtn" class="secondary" disabled>Mute Mic</button>
+          <button id="stopVoiceBtn" class="danger" disabled>Stop</button>
+        </div>
+
+        <div id="voiceAudioHost" style="margin-top:8px;"></div>
+        <div id="voiceTranscript" class="list" style="width:100%;max-width:720px;text-align:left;margin-top:12px;">
+          <div class="muted">Live status &amp; transcripts will appear here.</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="devices" class="panel">
       <div class="card">
         <h2>Pair This Browser (Ed25519)</h2>
         <div>
@@ -146,7 +181,7 @@
         </div>
         <div>
           <label>Pairing Code (from .env SUNFLOWER_PAIRING_CODE)</label>
-          <input id="pairCode" value="sunflower-dev-pair" />
+          <input id="pairCode" placeholder="Enter pairing code from .env" />
         </div>
         <button id="pairBtn">Pair Device</button>
         <div class="muted" id="pairMsg">Uses the browser's built-in Ed25519 Web Crypto or paste a token below.</div>
@@ -283,6 +318,7 @@
     </section>
   </main>
 
+  <script src="/ui/vendor/livekit-client.umd.min.js"></script>
   <script>
     let jwtToken = localStorage.getItem("sunflower_jwt") || "";
     let activeSessionId = localStorage.getItem("sunflower_session") || "";
@@ -528,6 +564,163 @@
     $("listWinBtn").addEventListener("click", async () => {
       const r = await fetch(`${aUrl()}/agent/windows`);
       $("winListOut").textContent = JSON.stringify(await r.json(), null, 2);
+    });
+
+    // --- Live Microphone Meter & LiveKit Voice Connection ---
+    let micStream = null;
+    let audioCtx = null;
+    let meterRaf = null;
+    let lkRoom = null;
+    let micMuted = false;
+
+    function addVoiceLine(label, text) {
+      const host = $("voiceTranscript");
+      if (host.querySelector(".muted")) host.innerHTML = "";
+      const row = document.createElement("div");
+      row.className = "item";
+      row.innerHTML = `<span><strong>${esc(label)}:</strong> ${esc(text)}</span>`;
+      host.prepend(row);
+    }
+
+    function stopMicMeter() {
+      if (meterRaf) { cancelAnimationFrame(meterRaf); meterRaf = null; }
+      if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+      if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+      $("micBar").style.width = "0%";
+      $("micPct").textContent = "0%";
+      $("voiceOrb").style.transform = "scale(1)";
+      $("voiceOrb").style.boxShadow = "0 0 32px rgba(245,179,1,0.55)";
+    }
+
+    async function startMicMeter(existingStream = null) {
+      stopMicMeter();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("Microphone API unavailable in this browser.");
+      }
+      micStream = existingStream || await navigator.mediaDevices.getUserMedia({ audio: true });
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new Ctx();
+      if (audioCtx.state === "suspended") await audioCtx.resume();
+      const source = audioCtx.createMediaStreamSource(micStream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const samples = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        analyser.getByteTimeDomainData(samples);
+        let peak = 0;
+        for (let i = 0; i < samples.length; i++) {
+          const v = Math.abs(samples[i] - 128) / 128;
+          if (v > peak) peak = v;
+        }
+        const pct = Math.min(100, Math.round(peak * 180));
+        $("micBar").style.width = `${pct}%`;
+        $("micPct").textContent = `${pct}%`;
+        const scale = 1 + (pct / 100) * 0.22;
+        $("voiceOrb").style.transform = `scale(${scale.toFixed(3)})`;
+        $("voiceOrb").style.boxShadow = `0 0 ${28 + pct * 0.55}px rgba(245,179,1,${(0.45 + pct / 200).toFixed(2)})`;
+        meterRaf = requestAnimationFrame(tick);
+      };
+      tick();
+      return micStream;
+    }
+
+    $("testMicBtn").addEventListener("click", async () => {
+      try {
+        await startMicMeter();
+        $("voiceState").textContent = "Local mic active — speak now and watch the bar bounce!";
+        $("stopVoiceBtn").disabled = false;
+        addVoiceLine("Mic", "Local microphone capture started successfully.");
+      } catch (err) {
+        $("voiceState").textContent = `Mic error: ${err.message}`;
+        addVoiceLine("Error", err.message);
+      }
+    });
+
+    $("startVoiceBtn").addEventListener("click", async () => {
+      try {
+        if (!jwtToken) {
+          throw new Error("Pair this browser first in the Devices & Pairing tab (using SUNFLOWER_PAIRING_CODE from .env).");
+        }
+        if (!window.LivekitClient || !window.LivekitClient.Room) {
+          throw new Error("Local livekit-client bundle did not load.");
+        }
+        const roomName = $("voiceRoom").value.trim() || "sunflower-main";
+        $("voiceState").textContent = "Requesting LiveKit room token...";
+        const tokRes = await fetch("/livekit/token", {
+          method: "POST",
+          headers: headers(),
+          body: JSON.stringify({ room: roomName, agent_name: "sunflower-voice" }),
+        });
+        const tokBody = await tokRes.json();
+        if (!tokRes.ok) throw new Error(tokBody.detail || `Token failed (${tokRes.status})`);
+
+        const { Room, RoomEvent } = window.LivekitClient;
+        lkRoom = new Room({ adaptiveStream: true, dynacast: true });
+        lkRoom.on(RoomEvent.ParticipantConnected, (p) => {
+          addVoiceLine("Room", `Participant joined: ${p.identity}`);
+        });
+        lkRoom.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+          if (track.kind === "audio") {
+            const el = track.attach();
+            el.autoplay = true;
+            el.playsInline = true;
+            $("voiceAudioHost").appendChild(el);
+            addVoiceLine("Sunflower", `Audio connected from ${participant.identity}`);
+          }
+        });
+        lkRoom.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
+          const text = segments.map((s) => s.text).join(" ").trim();
+          if (text) addVoiceLine(participant ? participant.identity : "Voice", text);
+        });
+        lkRoom.on(RoomEvent.Disconnected, () => {
+          $("voiceState").textContent = "Disconnected from LiveKit room.";
+          $("muteMicBtn").disabled = true;
+          $("stopVoiceBtn").disabled = true;
+          stopMicMeter();
+        });
+
+        $("voiceState").textContent = "Connecting to LiveKit Cloud...";
+        await lkRoom.connect(tokBody.url, tokBody.token);
+        await lkRoom.localParticipant.setMicrophoneEnabled(true);
+        micMuted = false;
+        $("muteMicBtn").textContent = "Mute Mic";
+        $("muteMicBtn").disabled = false;
+        $("stopVoiceBtn").disabled = false;
+
+        // Also mirror the published mic track into the local level meter
+        const pub = lkRoom.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Microphone);
+        if (pub && pub.track && pub.track.mediaStreamTrack) {
+          await startMicMeter(new MediaStream([pub.track.mediaStreamTrack.clone()]));
+        } else {
+          await startMicMeter();
+        }
+        $("voiceState").textContent = `Connected to "${roomName}" — Sunflower should greet you shortly.`;
+        addVoiceLine("System", `Connected to ${roomName}; dispatched agent sunflower-voice.`);
+      } catch (err) {
+        $("voiceState").textContent = `Voice error: ${err.message}`;
+        addVoiceLine("Error", err.message);
+      }
+    });
+
+    $("muteMicBtn").addEventListener("click", async () => {
+      if (!lkRoom) return;
+      micMuted = !micMuted;
+      await lkRoom.localParticipant.setMicrophoneEnabled(!micMuted);
+      $("muteMicBtn").textContent = micMuted ? "Unmute Mic" : "Mute Mic";
+      $("voiceState").textContent = micMuted ? "Microphone muted." : "Microphone live.";
+    });
+
+    $("stopVoiceBtn").addEventListener("click", async () => {
+      if (lkRoom) {
+        await lkRoom.disconnect();
+        lkRoom = null;
+      }
+      stopMicMeter();
+      $("voiceAudioHost").innerHTML = "";
+      $("muteMicBtn").disabled = true;
+      $("stopVoiceBtn").disabled = true;
+      $("voiceState").textContent = "Stopped.";
     });
   </script>
 </body>

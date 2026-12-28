@@ -11,7 +11,7 @@ from pathlib import Path
 
 import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect, status
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -55,6 +55,7 @@ class PairConfirmRequest(BaseModel):
 
 class LiveKitTokenRequest(BaseModel):
     room: str = Field(min_length=1, max_length=128)
+    agent_name: str | None = "sunflower-voice"
 
 
 class StudySessionCreateRequest(BaseModel):
@@ -190,6 +191,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Sunflower UI asset missing")
         return HTMLResponse(ui_html_path.read_text(encoding="utf-8"))
 
+    @app.get("/ui/vendor/livekit-client.umd.min.js")
+    def ui_livekit_js() -> FileResponse:
+        js_path = ui_html_path.parent / "vendor" / "livekit-client.umd.min.js"
+        if not js_path.exists():
+            raise HTTPException(status_code=404, detail="livekit-client bundle missing")
+        return FileResponse(js_path, media_type="application/javascript")
+
     @app.websocket("/ws/events")
     async def ws_events(websocket: WebSocket) -> None:
         await websocket.accept()
@@ -299,6 +307,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 room=req.room,
                 name=caller.name,
                 ttl_seconds=cfg.livekit_token_ttl_seconds,
+                agent_name=req.agent_name,
             )
         except LiveKitNotConfiguredError as exc:
             raise HTTPException(
