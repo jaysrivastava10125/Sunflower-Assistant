@@ -35,11 +35,13 @@ def build_agent_app():
         allowed_apps={"notepad": ["notepad.exe"], "vscode": ["code"]},
     )
     dispatcher = WindowsDispatcher(SafetyGate(approvals, kill_switch), ctx)
+    remote_enabled = os.getenv("SUNFLOWER_REMOTE_CONTROL", "false").strip().lower() == "true"
     app = create_agent_app(
         dispatcher=dispatcher,
         approvals=approvals,
         kill_switch=kill_switch,
         queue=PendingApprovalQueue(),
+        remote_control_enabled=remote_enabled,
     )
     app.add_middleware(
         CORSMiddleware,

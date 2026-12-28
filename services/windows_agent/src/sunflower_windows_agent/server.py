@@ -1,18 +1,27 @@
-"""FastAPI local RPC server wrapping WindowsDispatcher with an approval queue."""
+"""FastAPI local RPC server wrapping WindowsDispatcher, approvals, screen stream, and remote input."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from sunflower_protocol import RiskTier, ToolCallEnvelope
 from sunflower_protocol.safety import ApprovalService, KillSwitch, classify_tool
 from sunflower_windows_agent.dispatcher import WindowsDispatcher
+from sunflower_windows_agent.remote_desktop import (
+    InputInjector,
+    MonitorRect,
+    RemoteInputEvent,
+    ScreenCapturer,
+)
+from sunflower_windows_agent.ui_automation import WindowsUIAutomation
 
 
 @dataclass
@@ -72,9 +81,25 @@ def create_agent_app(
     approvals: ApprovalService,
     kill_switch: KillSwitch,
     queue: PendingApprovalQueue | None = None,
+    screen_capturer: Any | None = None,
+    input_injector: Any | None = None,
+    ui_automation: Any | None = None,
+    remote_control_enabled: bool = False,
 ) -> FastAPI:
     approval_queue = queue or PendingApprovalQueue()
-    app = FastAPI(title="Sunflower Windows Agent", version="0.1.0")
+    capturer = screen_capturer or ScreenCapturer()
+    injector = input_injector or InputInjector()
+    uia = ui_automation or WindowsUIAutomation()
+    app = FastAPI(title="Sunflower Windows Agent", version="0.2.0")
+
+    def _resolve_monitor(monitor_index: int) -> MonitorRect:
+        monitors = capturer.list_monitors()
+        if not monitors:
+            raise HTTPException(status_code=503, detail="No monitors available")
+        for m in monitors:
+            if m.index == monitor_index:
+                return m
+        return monitors[0]
 
     @app.get("/agent/status")
     def agent_status() -> dict[str, Any]:
@@ -84,6 +109,7 @@ def create_agent_app(
             "kill_switch_engaged": kill_switch.is_engaged,
             "kill_switch_reason": kill_switch.reason,
             "pending_approvals": len(approval_queue),
+            "remote_control_enabled": remote_control_enabled,
         }
 
     @app.post("/agent/execute")
@@ -95,8 +121,6 @@ def create_agent_app(
         tier = classify_tool(call.tool_name)
         if tier != RiskTier.SAFE and not call.approval_token:
             entry = approval_queue.enqueue(call, tier)
-            from fastapi.responses import JSONResponse
-
             return JSONResponse(
                 status_code=202,
                 content={
@@ -148,5 +172,59 @@ def create_agent_app(
     def reset_kill_switch() -> dict[str, Any]:
         kill_switch.reset()
         return {"ok": True, "kill_switch_engaged": False}
+
+    @app.get("/agent/screen/monitors")
+    def list_monitors() -> list[dict[str, Any]]:
+        return [asdict(m) for m in capturer.list_monitors()]
+
+    @app.get("/agent/screen/frame")
+    def get_screen_frame(monitor: int = 1, max_width: int = 1280, quality: int = 65) -> Response:
+        if kill_switch.is_engaged:
+            raise HTTPException(status_code=423, detail="kill_switch_engaged")
+        jpeg = capturer.capture_jpeg(monitor_index=monitor, max_width=max_width, quality=quality)
+        return Response(content=jpeg, media_type="image/jpeg")
+
+    @app.websocket("/agent/screen/ws")
+    async def stream_screen(
+        websocket: WebSocket, monitor: int = 1, fps: float = 4.0, max_width: int = 1024
+    ) -> None:
+        await websocket.accept()
+        delay = 1.0 / max(0.5, min(15.0, fps))
+        try:
+            while True:
+                if kill_switch.is_engaged:
+                    await websocket.close(code=1008, reason="kill_switch_engaged")
+                    return
+                frame = await asyncio.to_thread(
+                    capturer.capture_jpeg, monitor, max_width, 60
+                )
+                await websocket.send_bytes(frame)
+                await asyncio.sleep(delay)
+        except WebSocketDisconnect:
+            return
+        except Exception:
+            return
+
+    @app.post("/agent/remote/input")
+    def send_remote_input(event: RemoteInputEvent) -> dict[str, Any]:
+        if kill_switch.is_engaged:
+            raise HTTPException(status_code=423, detail="kill_switch_engaged")
+        if not remote_control_enabled:
+            raise HTTPException(
+                status_code=403,
+                detail="Remote input disabled; set SUNFLOWER_REMOTE_CONTROL=true in .env to enable",
+            )
+        monitor = _resolve_monitor(event.monitor_index)
+        try:
+            injector.apply(event, monitor)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, "kind": event.kind}
+
+    @app.get("/agent/windows")
+    def list_windows() -> list[dict[str, Any]]:
+        if kill_switch.is_engaged:
+            raise HTTPException(status_code=423, detail="kill_switch_engaged")
+        return uia.list_windows()
 
     return app

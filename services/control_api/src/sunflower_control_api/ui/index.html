@@ -125,6 +125,7 @@
       <button class="tab active" data-tab="devices">Devices &amp; Pairing</button>
       <button class="tab" data-tab="study">Study Mode</button>
       <button class="tab" data-tab="pc">PC Tasks &amp; Approvals</button>
+      <button class="tab" data-tab="remote">Remote Screen</button>
       <button class="tab" data-tab="roadmap">Phase Status</button>
     </div>
 
@@ -246,6 +247,24 @@
         <h2>Pending Approvals</h2>
         <div class="row"><button class="secondary" id="refreshApprovalsBtn">Refresh Approvals</button></div>
         <div id="approvalsList" class="list"><div class="muted">No pending approvals.</div></div>
+      </div>
+    </section>
+
+    <section id="remote" class="panel">
+      <div class="card wide">
+        <h2>Windows Remote Screen Viewer (Phase 3)</h2>
+        <div class="row">
+          <button id="startStreamBtn">Start Stream</button>
+          <button class="secondary" id="stopStreamBtn">Stop Stream</button>
+          <button class="secondary" id="listWinBtn">List Open Windows</button>
+          <span class="muted">Click inside the screen when SUNFLOWER_REMOTE_CONTROL=true to send a remote click.</span>
+        </div>
+        <img id="screenImg" alt="Windows remote stream" style="width:100%;max-height:520px;object-fit:contain;border:1px solid var(--border);border-radius:10px;background:#0c0a07;cursor:crosshair;" />
+        <div class="row">
+          <input id="remoteText" placeholder="Type text to send remotely..." style="flex:1" />
+          <button class="secondary" id="sendRemoteTextBtn">Send Text</button>
+        </div>
+        <pre id="winListOut"></pre>
       </div>
     </section>
 
@@ -469,6 +488,47 @@
       } catch {}
     }
     $("refreshApprovalsBtn").addEventListener("click", refreshApprovals);
+
+    let screenWs = null;
+    $("startStreamBtn").addEventListener("click", () => {
+      if (screenWs) screenWs.close();
+      const wsUrl = aUrl().replace(/^http/, "ws") + "/agent/screen/ws?monitor=1&fps=4&max_width=1024";
+      screenWs = new WebSocket(wsUrl);
+      screenWs.binaryType = "blob";
+      screenWs.onmessage = (ev) => {
+        const prev = $("screenImg").dataset.blobUrl;
+        const nextUrl = URL.createObjectURL(ev.data);
+        $("screenImg").src = nextUrl;
+        $("screenImg").dataset.blobUrl = nextUrl;
+        if (prev) URL.revokeObjectURL(prev);
+      };
+    });
+    $("stopStreamBtn").addEventListener("click", () => {
+      if (screenWs) { screenWs.close(); screenWs = null; }
+    });
+    $("screenImg").addEventListener("click", async (ev) => {
+      const rect = ev.target.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = (ev.clientX - rect.left) / rect.width;
+      const y = (ev.clientY - rect.top) / rect.height;
+      const r = await fetch(`${aUrl()}/agent/remote/input`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "click", x, y, button: "left" }),
+      });
+      $("winListOut").textContent = JSON.stringify(await r.json(), null, 2);
+    });
+    $("sendRemoteTextBtn").addEventListener("click", async () => {
+      const r = await fetch(`${aUrl()}/agent/remote/input`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "text", text: $("remoteText").value }),
+      });
+      $("winListOut").textContent = JSON.stringify(await r.json(), null, 2);
+      $("remoteText").value = "";
+    });
+    $("listWinBtn").addEventListener("click", async () => {
+      const r = await fetch(`${aUrl()}/agent/windows`);
+      $("winListOut").textContent = JSON.stringify(await r.json(), null, 2);
+    });
   </script>
 </body>
 </html>
