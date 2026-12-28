@@ -7,13 +7,17 @@ def test_match_wake_phrase_basic_and_variants():
         "Hey Sunflower",
         "Hey, sunflower!",
         "hey sun flower",
-        "hi sunflower",
-        "ok sunflower",
-        "okay sunflower",
         "हे सनफ्लावर",
     ):
         matched, trailing = match_wake_phrase(phrase)
         assert matched is True, f"Expected match for {phrase!r}"
+        assert trailing == ""
+
+
+def test_match_wake_phrase_rejects_partial_or_other_greetings():
+    for phrase in ("sunflower", "hi sunflower", "ok sunflower", "okay sunflower"):
+        matched, trailing = match_wake_phrase(phrase)
+        assert matched is False, f"Did not expect match for {phrase!r}"
         assert trailing == ""
 
 

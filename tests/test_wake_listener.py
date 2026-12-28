@@ -9,9 +9,10 @@ from sunflower_windows_agent.wake_listener import LocalWakeWordService, matches_
 
 def test_matches_local_wake_handles_vosk_phrases():
     assert matches_local_wake("hey sunflower") is True
-    assert matches_local_wake("hi sunflower") is True
     assert matches_local_wake("hey sun flower") is True
-    assert matches_local_wake("ok sunflower") is True
+    assert matches_local_wake("sunflower") is False
+    assert matches_local_wake("hi sunflower") is False
+    assert matches_local_wake("ok sunflower") is False
     assert matches_local_wake("[unk]") is False
     assert matches_local_wake("[unk] hello") is False
     assert matches_local_wake("the weather") is False

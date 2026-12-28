@@ -585,7 +585,7 @@
     let usingLocalVosk = false;
     let wakeRec = null;
     let wakeRestartTimer = null;
-    const WAKE_REGEX = /(?:^|\b)(?:hey|hi|ok|okay)\s*[,!]?\s*sun\s*flower\b[,!.:;\s]*|हे\s*सन\s*फ्लावर[,!.:;\s]*/i;
+    const WAKE_REGEX = /(?:^|\b)hey\s*[,!]?\s*sun\s*flower\b[,!.:;\s]*|हे\s*सन\s*फ्लावर[,!.:;\s]*/i;
 
     async function loadWakeMicrophones() {
       const sel = $("wakeMicSelect");
@@ -673,8 +673,7 @@
             $("wakeStatus").textContent = `Wake mic error: ${msg.error}`;
           } else if (msg.running) {
             const dev = msg.device_name ? ` on ${msg.device_name}` : "";
-            const heard = msg.last_heard ? ` — heard: "${msg.last_heard}"` : "";
-            $("wakeStatus").textContent = `Offline standby listening${dev}${heard}`;
+            $("wakeStatus").textContent = `Standby locked${dev} — ignoring all speech until you say "Hey Sunflower" (offline, nothing sent to AI).`;
           }
         } else if (msg.type === "wake.detected") {
           wakeWaking = true;
@@ -758,8 +757,8 @@
           snippet += ev.results[i][0].transcript + " ";
         }
         snippet = snippet.trim();
-        if (snippet) {
-          $("wakeStatus").textContent = `Standby — heard: "${snippet.slice(-60)}"`;
+        if (snippet && WAKE_REGEX.test(snippet)) {
+          $("wakeStatus").textContent = 'Heard "Hey Sunflower"!';
         }
         const m = WAKE_REGEX.exec(snippet);
         if (m) {

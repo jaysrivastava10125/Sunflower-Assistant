@@ -22,16 +22,12 @@ DEFAULT_VOSK_MODEL_PATH = Path(r"D:\sunflower-tools\models\vosk-model-small-en-u
 
 WAKE_GRAMMAR = [
     "hey sunflower",
-    "hi sunflower",
-    "ok sunflower",
-    "okay sunflower",
     "hey sun flower",
-    "sunflower",
     "[unk]",
 ]
 
 _LOCAL_WAKE_RE = re.compile(
-    r"(?i)\b(?:(?:hey|hi|ok|okay)\s+)?sun\s*flower\b"
+    r"(?i)\bhey\s+sun\s*flower\b"
 )
 
 
@@ -219,11 +215,9 @@ class LocalWakeWordService:
                         parsed = json.loads(rec.PartialResult() or "{}")
                         text = str(parsed.get("partial", "")).strip()
 
-                    if text and text != "[unk]":
-                        with self._lock:
-                            self._last_heard = text
                     if matches_local_wake(text):
                         with self._lock:
+                            self._last_heard = text
                             self._last_wake_id += 1
                             self._last_phrase = text
                             self._last_wake_at = time.time()

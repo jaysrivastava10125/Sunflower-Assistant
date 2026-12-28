@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 _WAKE_PATTERN = re.compile(
-    r"(?i)(?:^|\b)(?:hey|hi|ok|okay)\s*[,!]?\s*sun\s*flower\b[,!.:;\s]*|हे\s*सन\s*फ्लावर[,!.:;\s]*"
+    r"(?i)(?:^|\b)hey\s*[,!]?\s*sun\s*flower\b[,!.:;\s]*|हे\s*सन\s*फ्लावर[,!.:;\s]*"
 )
 
 _SLEEP_PATTERN = re.compile(
