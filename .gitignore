@@ -33,3 +33,6 @@ apps/client_flutter/android/local.properties
 apps/client_flutter/android/app/src/main/java/io/flutter/plugins/
 apps/client_flutter/ios/Flutter/
 apps/client_flutter/ios/Runner/GeneratedPluginRegistrant.*
+
+# Vercel
+.vercel/
