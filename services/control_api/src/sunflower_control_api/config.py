@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
+import os
+
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _default_database_url() -> str:
+    # Vercel's deployment directory is read-only; /tmp is writable for stateless smoke runs.
+    if os.getenv("VERCEL"):
+        return "sqlite:////tmp/sunflower.db"
+    return "sqlite:///./sunflower_data/sunflower.db"
 
 
 class Settings(BaseSettings):
@@ -15,7 +24,7 @@ class Settings(BaseSettings):
     )
 
     database_url: str = Field(
-        default="sqlite:///./sunflower_data/sunflower.db",
+        default_factory=_default_database_url,
         validation_alias=AliasChoices("DATABASE_URL", "database_url"),
     )
     jwt_secret: str = Field(

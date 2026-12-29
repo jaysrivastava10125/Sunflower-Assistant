@@ -11,7 +11,7 @@ from pathlib import Path
 
 import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect, status
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -185,6 +185,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         device.last_seen_at = datetime.now(UTC)
         db.commit()
         return device
+
+    @app.get("/")
+    def root() -> RedirectResponse:
+        return RedirectResponse(url="/ui", status_code=307)
 
     @app.get("/health")
     def health() -> dict:
